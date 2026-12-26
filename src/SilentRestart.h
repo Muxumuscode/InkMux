@@ -18,7 +18,8 @@ enum class NetworkBootTarget : uint32_t {
   MANAGE_FONTS = 7,
   DOWNLOAD_ASSETS = 8,
   PLUGINS = 9,
-  ASK_MINI = 10,  // InkMux: Ask Mini (payload AskMini::FROM_READER / FROM_HOME)
+  ASK_MINI = 10,       // InkMux: Ask Mini (payload AskMini::FROM_READER / FROM_HOME)
+  BUGOUT_UPDATE = 11,  // InkMux: Bugout > Update Cards (LilyGo builds only)
 };
 
 constexpr bool isNetworkBootTargetValue(const uint32_t value) {
@@ -32,6 +33,7 @@ constexpr bool isNetworkBootTargetValue(const uint32_t value) {
     case NetworkBootTarget::DOWNLOAD_ASSETS:
     case NetworkBootTarget::PLUGINS:
     case NetworkBootTarget::ASK_MINI:
+    case NetworkBootTarget::BUGOUT_UPDATE:
       return true;
   }
   return false;
@@ -45,7 +47,8 @@ static_assert(isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::MANAGE_FONTS)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::DOWNLOAD_ASSETS)) &&
                   isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::PLUGINS)) &&
-                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::ASK_MINI)),
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::ASK_MINI)) &&
+                  isNetworkBootTargetValue(static_cast<uint32_t>(NetworkBootTarget::BUGOUT_UPDATE)),
               "Every network boot target must pass RTC target validation");
 
 bool silentRestart();                                            // home screen

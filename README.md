@@ -79,9 +79,10 @@ server certificates yet, which is one more reason to give the key a limit.
 
 - **[Bugout Kit](https://github.com/Muxumuscode/Bugout-Kit)**, an offline emergency kit for PCs, Android phones and a USB drive. Its emergency
   cards (English and Spanish) and emergency numbers can be read on the T5 with no network and no AI. This came after
-  v2.1.0.1, so until the next release it needs a build from source. Copy `cards.json`, `cards-es.json` and `emergency.json`
-  from [Bugout Kit's `mux/web`](https://github.com/Muxumuscode/Bugout-Kit/tree/main/mux/web) to `/bugout/` on the SD card, and Bugout appears on
-  Home. No doctor has reviewed the cards.
+  v2.1.0.1, so until the next release it needs a build from source. On the reader,
+  **Bugout > Update Cards** gets the cards of the newest Bugout Kit release over Wi-Fi. With no internet, **Tools > Update my reader** in Bugout
+  Kit on a PC puts them on by USB cable or SD card. The reader checks every file and changes the whole set, or keeps the one it has.
+  No doctor has reviewed the cards.
 
   <img src="./docs/images/bugout-card-t5.jpg" width="300" alt="A Bugout Kit emergency card on a LilyGo T5: Hypothermia, step 1 of 5, with the note that no doctor has reviewed the cards" />
 

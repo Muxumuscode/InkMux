@@ -126,6 +126,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/boot_sleep/ChargingBookPreparation.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/bugout/BugoutActivity.h"
+#include "activities/bugout/BugoutUpdateActivity.h"
 #include "activities/home/BookActions.h"
 #include "activities/network/AskMiniActivity.h"
 #include "activities/reader/EpubReaderActivity.h"
@@ -2316,6 +2317,18 @@ void setup() {
           LOG_ERR("MAIN", "OOM: Manage Fonts activity after minimal boot (free=%u maxAlloc=%u)", ESP.getFreeHeap(),
                   ESP.getMaxAllocHeap());
         }
+        break;
+      }
+      case NetworkBootTarget::BUGOUT_UPDATE: {
+#if INKMUX_BUGOUT
+        auto update = makeUniqueNoThrow<BugoutUpdateActivity>(renderer, mappedInputManager);
+        if (update) {
+          activityManager.replaceActivity(std::move(update));
+          launched = true;
+        } else {
+          LOG_ERR("MAIN", "OOM: Bugout update after minimal boot");
+        }
+#endif
         break;
       }
       case NetworkBootTarget::ASK_MINI: {

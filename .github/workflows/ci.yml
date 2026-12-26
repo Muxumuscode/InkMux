@@ -54,6 +54,25 @@ jobs:
         # may select a version that needs libpcre3 on Ubuntu.
         run: python scripts/run_cppcheck.py -e default --fail-on-defect low --fail-on-defect medium --fail-on-defect high
 
+  # The emergency cards: the reader must find the same card as Bugout Kit's app for the same question, and must take a
+  # new set of cards whole or not at all. Runs against Bugout Kit's current cards.
+  bugout-cards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: Muxumuscode/Bugout-Kit
+          ref: claude/card-pack
+          path: bugout-kit
+      - name: Same question, same card
+        run: |
+          set -euo pipefail
+          node bugout-kit/tools/retrieval/reader_cases.cjs > "$RUNNER_TEMP/cases.tsv"
+          cmake -S test/bugout -B "$RUNNER_TEMP/bugout" -DBUGOUT_WEB="$PWD/bugout-kit/mux/web" -DBUGOUT_CASES="$RUNNER_TEMP/cases.tsv"
+          cmake --build "$RUNNER_TEMP/bugout" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/bugout" --output-on-failure --verbose
+
   build:
     # Firmware artifacts are validated on pull requests; release builds stay
     # in the dedicated release workflow.
@@ -115,6 +134,7 @@ jobs:
       - build
       - clang-format
       - cppcheck
+      - bugout-cards
     if: always()
     runs-on: ubuntu-latest
     steps:

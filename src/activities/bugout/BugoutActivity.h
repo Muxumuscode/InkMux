@@ -28,7 +28,7 @@ class BugoutActivity final : public Activity {
   void onExit() override;
 
  private:
-  enum Row : uint8_t { RowCards, RowSearch, RowNumbers, RowCountry, RowLanguage, RowAbout, RowCount };
+  enum Row : uint8_t { RowCards, RowSearch, RowNumbers, RowCountry, RowLanguage, RowUpdate, RowAbout, RowCount };
 
   bugout::Pack pack;
   bugout::Prefs prefs;
@@ -48,6 +48,8 @@ class BugoutActivity final : public Activity {
   void showNumbers();
   void chooseCountry(bool thenShow);
   void showAbout();
+  void startUpdate();
+  std::string updateRow() const;
   // A missing or damaged file: says which, and how to fix it. Never shows part of a card.
   void showFileProblem(bugout::FileState state, const char* file);
   void showPages(BugoutPagesSpec spec);

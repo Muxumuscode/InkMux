@@ -44,7 +44,6 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
-#include "bugout/BugoutPack.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
@@ -242,17 +241,8 @@ bool ensureReusableCoverPath(RecentBook& book) {
   return true;
 }
 
-// Bugout Ink on Home: always in InkMux Prime; in the public build once a /bugout/ folder is on the SD card, so
-// readers without Bugout Kit do not get an icon that only says its files are missing. Checked once per boot.
-bool bugoutOnHome() {
-#if INKMUX_BUGOUT
-  static int8_t shown = -1;
-  if (shown < 0) shown = (inkmux::kPrime || Storage.exists(bugout::kDir)) ? 1 : 0;
-  return shown == 1;
-#else
-  return false;
-#endif
-}
+// Bugout Ink on Home, in every LilyGo build. With no cards on the SD card yet, its Update Cards gets them.
+constexpr bool bugoutOnHome() { return INKMUX_BUGOUT != 0; }
 
 const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
   if (hasBookmarks && hasClippings) return tr(STR_BOOKMARKS_AND_CLIPPINGS);
