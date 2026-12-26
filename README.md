@@ -1,5 +1,10 @@
 # InkMux
 
+<p align="center">
+  <img src="./docs/images/inkmux-lilygo-t5.jpg" width="420" alt="InkMux on a LilyGo T5: Dashboard Home with a book cover, reading time, time left, progress and a row of shortcuts" /><br/>
+  <em>InkMux on the LilyGo T5-4.7 S3 Pro Lite</em>
+</p>
+
 > **InkMux is an e-reader firmware built on [CrossInk](https://github.com/uxjulia/CrossInk).** It started as a port of
 > CrossInk to the LilyGo T5-4.7 S3 Pro Lite and grew a reading companion, MiniMux, that answers questions about the
 > book you're reading and remembers the story for you.
@@ -7,7 +12,8 @@
 > [0x1abin/crossmux](https://github.com/0x1abin/crossmux).
 >
 > InkMux is not an official CrossInk release and is not supported by the CrossInk or CrossPoint maintainers, so
-> please don't report InkMux issues to them. Everything below the line is CrossInk's own README, kept as-is.
+> please don't report InkMux issues to them. Everything below the line is CrossInk's own README, without
+> its photos, which show a different reader.
 
 ## Why InkMux exists
 
@@ -143,19 +149,6 @@ InkMux keeps CrossInk's MIT license.
 ## What's different in this fork
 
 My goal with this fork was to maintain the core Crosspoint firmware while integrating my preferred typography and some lightweight reading statistics. I’ve focused on keeping the underlying system stable while layering in a few "nice-to-have" features and UI refinements along the way.
-
-<table>
-  <tr>
-    <td align="center">
-      <img src="./docs/images/bitter-small-15-margin.jpg" alt="Font: Bitter, Size: 12 pt, Margin: 15" /><br/>
-      <em>Font: Bitter, Size: 12 pt, Margin: 15</em>
-    </td>
-    <td align="center">
-      <img src="./docs/images/reading-stats.jpg" alt="Reading Stats with custom front button mapping shown" /><br/>
-      <em>Reading Stats with custom front button mapping shown</em>
-    </td>
-  </tr>
-</table>
 
 ### Highlights
 
