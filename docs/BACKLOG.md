@@ -155,8 +155,23 @@ sheet is unencrypted on the card, so it is opt-in with a warning to leave IDs an
 Limits: content lives on SD (the app slot is about 88% full); Kiwix ZIM files are not read on the device; on the X4 (no
 PSRAM), cards, numbers and EPUBs only; mesh texting over Bluetooth later.
 
+**Keeping the cards current (agreed direction 2026-12-26, not built).** The files are copied by hand today, so a reader can
+keep an old card after Bugout Kit corrects it. Do not build the cards into the firmware: the app slot is nearly full, and
+every correction would need a firmware update.
+1. **Update cards on the reader:** a button in the Bugout menu that gets the pack from Bugout Kit over Wi-Fi (about 290 KB).
+   `HttpDownloader` already has a path that checks server certificates, and `AssetDownloadService` with `lib/AssetCatalog`
+   already does checksummed downloads; see what can be reused. Check every file's size and SHA-256, parse the new set, and
+   only then swap all of it, keeping the old set if anything fails. Show the version and date before and after. Never mix
+   files from two versions.
+2. **From Bugout Kit, for no internet:** *Update my reader* in the PC app, later the phone app, over USB, the SD card or
+   File Transfer. It writes the same pack. Bugout Kit's backlog has that half.
+3. **Same question, same card:** `BugoutPack.cpp` has its own copy of Bugout Kit's search and leaves out `signs`, `over` and
+   `instead`, so a new card can load and still be harder to find or rank differently. Run one shared list of questions, English
+   and Spanish, through both for each Bugout release, along with `scripts/bugout_fit_check.py`.
+4. **Warn when old:** show the pack's age, and say when a newer one is known.
+
 Order: cards and numbers from `cards.json` and `emergency.json` copied by hand, with the Home entry and icon; the emergency
-sleep screen; the Ink pack export on Bugout's side; the checklist and family sheet; the shortcut.
+sleep screen; the Ink pack export on Bugout's side, with the card updates above; the checklist and family sheet; the shortcut.
 
 ## 4. Reading pace and speed
 
@@ -203,11 +218,21 @@ Ranked by usefulness per KB of flash. [checked 2026-12-24: none of these has cod
 - **Library collections:** shelves ("Spanish", "To read") instead of one long list.
 - **Partner progress:** with another CrossPoint-family reader on the same book, "on chapter 12 (64%)" and "Jump to their
   page", using the existing nearby sync.
-- **Grayscale photo frame** sleep mode from `/photos/`.
+- **Grayscale photo frame** sleep mode from `/photos/`. Pairs with an export in
+  [Sajin Genzō](https://github.com/Muxumuscode/sajin-genzo) that writes photos at 540x960 in 16 grays (idea 2026-12-26).
+- **Bitcoin risk number on the sleep screen** (InkMux Prime only, idea 2026-12-26): the day's MaxMetrics score with its date,
+  fetched when the reader is already online for sleep sync. Show the date so an old number is never taken for today's.
 - **E-ink-native games** in InkMux Games (sudoku, chess, minesweeper, solitaire, nonograms): no InkMux flash.
 - **Read-later articles** as an SD plugin (Wallabag, Instapaper or RSS to EPUB).
 - **BLE page-turn remote:** large (+150-250 KB for NimBLE), only if flash allows.
 - **Dock items cached** in `onEnter()` instead of rebuilt on every `loop()` and `render()` (tidiness, not speed).
+
+**Making InkMux easy to find and use** (2026-12-26):
+- The README offers InkMux Games, but its repository is private and the release has no Games file. Release the `.bin` (checking
+  its licences first), or say it isn't available yet.
+- Turn on GitHub Issues for this repository: people have nowhere to report a problem. The owner decides.
+- The next release should carry MiniMux on your own key and the Bugout cards; v2.1.0.1 has neither in the public build. Then
+  update the README's *Works with* and the projects page.
 
 Dropped: highlight-based ideas (a highlight quote sleep screen, highlights export), because the owner does not highlight. USB
 Drive mode on the T5 (it cost 44 KB of internal RAM and long chapters failed).

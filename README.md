@@ -69,6 +69,18 @@ web page takes any OpenRouter model id.
 OpenRouter and the model's provider. The story memory and your answers stay on the SD card. The reader doesn't check
 server certificates yet, which is one more reason to give the key a limit.
 
+## Works with
+
+- **[Bugout Kit](https://github.com/Muxumuscode/Bugout-Kit)**, an offline emergency kit for PCs, Android phones and a USB drive. Its emergency
+  cards (English and Spanish) and emergency numbers can be read on the T5 with no network and no AI. This came after
+  v2.1.0.1, so until the next release it needs a build from source. Copy `cards.json`, `cards-es.json` and `emergency.json`
+  from [Bugout Kit's `mux/web`](https://github.com/Muxumuscode/Bugout-Kit/tree/main/mux/web) to `/bugout/` on the SD card, and Bugout appears on
+  Home. No doctor has reviewed the cards.
+- **[The MiniMux gadget](https://github.com/Muxumuscode/minimux)**, a pocket voice assistant you build yourself. It shares its name and its idea with
+  the reading companion above, but they are separate: InkMux doesn't need the gadget.
+
+Everything else I'm building is on [projects.maxmetrics.org](https://projects.maxmetrics.org).
+
 ## Builds
 
 - **InkMux** (`pio run -e lilygo`): the public T5 firmware, with MiniMux on your OpenRouter key.
