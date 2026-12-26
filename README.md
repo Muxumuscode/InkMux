@@ -82,6 +82,9 @@ server certificates yet, which is one more reason to give the key a limit.
   v2.1.0.1, so until the next release it needs a build from source. Copy `cards.json`, `cards-es.json` and `emergency.json`
   from [Bugout Kit's `mux/web`](https://github.com/Muxumuscode/Bugout-Kit/tree/main/mux/web) to `/bugout/` on the SD card, and Bugout appears on
   Home. No doctor has reviewed the cards.
+
+  <img src="./docs/images/bugout-card-t5.jpg" width="300" alt="A Bugout Kit emergency card on a LilyGo T5: Hypothermia, step 1 of 5, with the note that no doctor has reviewed the cards" />
+
 - **[The MiniMux gadget](https://github.com/Muxumuscode/minimux)**, a pocket voice assistant you build yourself. It shares its name and its idea with
   the reading companion above, but they are separate: InkMux doesn't need the gadget.
 
