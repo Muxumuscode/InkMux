@@ -1,5 +1,10 @@
 # InkMux
 
+<p align="center">
+  <img src="./docs/images/inkmux-lilygo-t5.jpg" width="420" alt="InkMux on a LilyGo T5: Dashboard Home with a book cover, reading time, time left, progress and a row of shortcuts" /><br/>
+  <em>InkMux on the LilyGo T5-4.7 S3 Pro Lite</em>
+</p>
+
 > **InkMux is an e-reader firmware built on [CrossInk](https://github.com/uxjulia/CrossInk).** It started as a port of
 > CrossInk to the LilyGo T5-4.7 S3 Pro Lite and grew a reading companion, MiniMux, that answers questions about the
 > book you're reading and remembers the story for you.
@@ -7,7 +12,8 @@
 > [0x1abin/crossmux](https://github.com/0x1abin/crossmux).
 >
 > InkMux is not an official CrossInk release and is not supported by the CrossInk or CrossPoint maintainers, so
-> please don't report InkMux issues to them. Everything below the line is CrossInk's own README, kept as-is.
+> please don't report InkMux issues to them. Everything below the line is CrossInk's own README, without
+> its photos, which show a different reader.
 
 ## Why InkMux exists
 
@@ -76,6 +82,9 @@ server certificates yet, which is one more reason to give the key a limit.
   v2.1.0.1, so until the next release it needs a build from source. Copy `cards.json`, `cards-es.json` and `emergency.json`
   from [Bugout Kit's `mux/web`](https://github.com/Muxumuscode/Bugout-Kit/tree/main/mux/web) to `/bugout/` on the SD card, and Bugout appears on
   Home. No doctor has reviewed the cards.
+
+  <img src="./docs/images/bugout-card-t5.jpg" width="300" alt="A Bugout Kit emergency card on a LilyGo T5: Hypothermia, step 1 of 5, with the note that no doctor has reviewed the cards" />
+
 - **[The MiniMux gadget](https://github.com/Muxumuscode/minimux)**, a pocket voice assistant you build yourself. It shares its name and its idea with
   the reading companion above, but they are separate: InkMux doesn't need the gadget.
 
@@ -143,19 +152,6 @@ InkMux keeps CrossInk's MIT license.
 ## What's different in this fork
 
 My goal with this fork was to maintain the core Crosspoint firmware while integrating my preferred typography and some lightweight reading statistics. I’ve focused on keeping the underlying system stable while layering in a few "nice-to-have" features and UI refinements along the way.
-
-<table>
-  <tr>
-    <td align="center">
-      <img src="./docs/images/bitter-small-15-margin.jpg" alt="Font: Bitter, Size: 12 pt, Margin: 15" /><br/>
-      <em>Font: Bitter, Size: 12 pt, Margin: 15</em>
-    </td>
-    <td align="center">
-      <img src="./docs/images/reading-stats.jpg" alt="Reading Stats with custom front button mapping shown" /><br/>
-      <em>Reading Stats with custom front button mapping shown</em>
-    </td>
-  </tr>
-</table>
 
 ### Highlights
 
