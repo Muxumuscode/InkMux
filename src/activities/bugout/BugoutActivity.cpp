@@ -11,10 +11,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
+#include "SilentRestart.h"
 #include "activities/ActivityResult.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
+#include "bugout/BugoutUpdate.h"
 
 using bugout::FileState;
 using bugout::Lang;
@@ -39,6 +42,7 @@ BugoutActivity::BugoutActivity(GfxRenderer& renderer, MappedInputManager& input,
 void BugoutActivity::onEnter() {
   Activity::onEnter();
   prefs = bugout::Prefs::load();
+  bugout::installWaiting();  // a new set from Bugout Kit's "Update my reader", checked before it is taken
   pack.load();
   if (start == Start::CardEn || start == Start::CardEs) {
     prefs.lang = start == Start::CardEs ? Lang::Es : Lang::En;  // for this visit only: not saved
@@ -118,6 +122,7 @@ void BugoutActivity::showMenu() {
   rows.push_back(std::move(numbers));
   rows.emplace_back(tr(STR_BUGOUT_CHOOSE_COUNTRY));
   rows.emplace_back(prefs.lang == Lang::Es ? tr(STR_BUGOUT_CARDS_IN_ES) : tr(STR_BUGOUT_CARDS_IN_EN));
+  rows.push_back(updateRow());
   rows.emplace_back(tr(STR_BUGOUT_ABOUT));
   auto menu = makeUniqueNoThrow<OptionSelectionActivity>(renderer, mappedInput, "BugoutMenu", StrId::STR_BUGOUT,
                                                          std::move(rows), static_cast<uint8_t>(menuIndex), false, true);
@@ -156,6 +161,9 @@ void BugoutActivity::onMenu(const int row) {
       if (!prefs.save()) LOG_ERR("BUG", "Could not save the card language");
       showMenu();
       return;
+    case RowUpdate:
+      startUpdate();
+      return;
     case RowAbout:
       showAbout();
       return;
@@ -180,7 +188,7 @@ void BugoutActivity::showFileProblem(const FileState state, const char* file) {
   BugoutScreen screen;
   screen.label = state == FileState::Missing ? tr(STR_BUGOUT_FILE_MISSING) : tr(STR_BUGOUT_FILE_DAMAGED);
   screen.paras.emplace_back(file);
-  char help[320];
+  char help[512];
   snprintf(help, sizeof(help), tr(STR_BUGOUT_FILE_HELP), fileName(file));
   screen.paras.emplace_back(help);
   spec.screens.push_back(std::move(screen));
@@ -380,6 +388,25 @@ void BugoutActivity::showNumbers() {
   if (nums.text.at(nums.tip)[0] != '\0') screen.paras.emplace_back(nums.text.at(nums.tip));
   spec.screens.push_back(std::move(screen));
   showPages(std::move(spec));
+}
+
+// ---- update -------------------------------------------------------------------------------------------------------
+
+// "Update Cards: 2026-12-26g", or that they are old. The date needs no clock; "old" does, and says nothing without one.
+std::string BugoutActivity::updateRow() const {
+  std::string row = tr(STR_BUGOUT_UPDATE);
+  if (pack.version().empty()) return row;
+  row += ": " + pack.version();
+  if (bugout::daysOld(pack.date(), static_cast<int64_t>(time(nullptr))) > bugout::kOldDays)
+    row += std::string(" (") + tr(STR_BUGOUT_OLD) + ")";
+  return row;
+}
+
+// Wi-Fi and TLS need the internal RAM a normal boot has in use, so the download runs in the minimal network boot.
+void BugoutActivity::startUpdate() {
+  if (silentRestartToNetwork(NetworkBootTarget::BUGOUT_UPDATE)) return;
+  LOG_ERR("BUG", "Could not restart for the card update");
+  showMenu();
 }
 
 // ---- about --------------------------------------------------------------------------------------------------------

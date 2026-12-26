@@ -119,8 +119,8 @@ not fit whole, then Don't, Get professional help if, and Sources with Bugout Kit
 it. Every screen shows the cards' date and "No doctor has reviewed them". Search uses Bugout Kit's own word rules
 (`keys`, `loose`, `unless`; not `signs`) over both languages, plus partly typed words; no match says *Not covered*.
 A missing or damaged file is named on screen and no card is shown. Files: `cards.json`, `cards-es.json` and
-`emergency.json` in `/bugout/`, copied by hand; choices in `/.crossmux/bugout.json`. LilyGo builds only
-(`INKMUX_BUGOUT`); Home shows it always in Prime, and in the public build once `/bugout/` exists.
+`emergency.json` in `/bugout/`; choices in `/.crossmux/bugout.json`. LilyGo builds only
+(`INKMUX_BUGOUT`).
 Checks: `scripts/bugout_fit_check.py <folder>` on the PC (all 486 screens per language fit), and
 `CMD:OPEN:bugoutcheck` on the device, which logs `BUGOUT CHECK`. On the T5 every screen fits on one page; 43 English and
 23 Spanish ones are below 18 pt, 12 pt at the smallest. Dev screens: `CMD:OPEN:bugout`, `bugoutnumbers[:<n>]`,
@@ -155,20 +155,20 @@ sheet is unencrypted on the card, so it is opt-in with a warning to leave IDs an
 Limits: content lives on SD (the app slot is about 88% full); Kiwix ZIM files are not read on the device; on the X4 (no
 PSRAM), cards, numbers and EPUBs only; mesh texting over Bluetooth later.
 
-**Keeping the cards current (agreed direction 2026-12-26, not built).** The files are copied by hand today, so a reader can
-keep an old card after Bugout Kit corrects it. Do not build the cards into the firmware: the app slot is nearly full, and
-every correction would need a firmware update.
-1. **Update cards on the reader:** a button in the Bugout menu that gets the pack from Bugout Kit over Wi-Fi (about 290 KB).
-   `HttpDownloader` already has a path that checks server certificates, and `AssetDownloadService` with `lib/AssetCatalog`
-   already does checksummed downloads; see what can be reused. Check every file's size and SHA-256, parse the new set, and
-   only then swap all of it, keeping the old set if anything fails. Show the version and date before and after. Never mix
-   files from two versions.
-2. **From Bugout Kit, for no internet:** *Update my reader* in the PC app, later the phone app, over USB, the SD card or
-   File Transfer. It writes the same pack. Bugout Kit's backlog has that half.
-3. **Same question, same card:** `BugoutPack.cpp` has its own copy of Bugout Kit's search and leaves out `signs`, `over` and
-   `instead`, so a new card can load and still be harder to find or rank differently. Run one shared list of questions, English
-   and Spanish, through both for each Bugout release, along with `scripts/bugout_fit_check.py`.
-4. **Warn when old:** show the pack's age, and say when a newer one is known.
+**Keeping the cards current (built 2026-12-26, not yet tried on the T5).** The cards are not in the firmware: the app slot is
+nearly full, and every correction would need a firmware update.
+1. **Update Cards** in the Bugout menu (`BugoutUpdateActivity`, its own network boot) reads the tag of Bugout Kit's newest
+   release and gets `pack.json` and the three files at that tag, checking the server's certificate. The menu row shows the
+   version, and says when the cards are over 6 months old (needs the clock).
+2. **From Bugout Kit, for no internet:** *Tools > Update my reader* in the PC app, by USB cable or SD card.
+3. **One way in (`src/bugout/BugoutUpdate.cpp`):** both write to `/bugout-new`, `pack.json` last. `installWaiting()` checks size
+   and SHA-256, reads the whole set, then swaps the folders. A damaged set is refused, an older one is not taken, and a power
+   cut during the swap leaves a whole set.
+4. **Same question, same card:** the search now uses `signs`, `over` and `instead` like Bugout Kit. `test/bugout` runs every
+   question of Bugout Kit's test files, English and Spanish, through the reader's own code, and tries a power cut at every
+   step of the swap. CI runs it here and in Bugout Kit.
+5. **Still open:** try both ways on the T5; the first Bugout Kit release with `pack.json`; the phone app's button.
+Bugout is now on Home in every LilyGo build, because Update Cards can get the files.
 
 Order: cards and numbers from `cards.json` and `emergency.json` copied by hand, with the Home entry and icon; the emergency
 sleep screen; the Ink pack export on Bugout's side, with the card updates above; the checklist and family sheet; the shortcut.

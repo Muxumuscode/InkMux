@@ -13,8 +13,6 @@
 namespace bugout {
 namespace {
 
-constexpr size_t kCardsCap = 512 * 1024;    // cards.json is 133 KB in release 2026.12.26
-constexpr size_t kNumbersCap = 128 * 1024;  // emergency.json is 33 KB
 constexpr const char* kPrefsPath = "/.crossmux/bugout.json";
 
 // Reads a list of strings. A list that is there must hold only non-empty strings; `required` lists must also be
@@ -54,6 +52,31 @@ bool readUnless(JsonVariantConst value, std::vector<std::string>& out) {
   return true;
 }
 
+// "signs" entries are lists of word groups: [["drank", "swallowed"], ["bleach"]] fits a question with a word from every
+// group. Each entry is kept as one string: words separated by tabs, groups by newlines.
+bool readSigns(JsonVariantConst value, std::vector<std::string>& out) {
+  out.clear();
+  if (value.isNull()) return true;
+  if (!value.is<JsonArrayConst>()) return false;
+  for (JsonVariantConst sign : value.as<JsonArrayConst>()) {
+    if (!sign.is<JsonArrayConst>() || sign.size() == 0) return false;
+    std::string entry;
+    for (JsonVariantConst group : sign.as<JsonArrayConst>()) {
+      if (!group.is<JsonArrayConst>() || group.size() == 0) return false;
+      if (!entry.empty()) entry.push_back('\n');
+      bool first = true;
+      for (JsonVariantConst word : group.as<JsonArrayConst>()) {
+        if (!word.is<const char*>()) return false;
+        if (!first) entry.push_back('\t');
+        entry += word.as<const char*>();
+        first = false;
+      }
+    }
+    out.push_back(std::move(entry));
+  }
+  return true;
+}
+
 const char* nonEmpty(JsonVariantConst value) {
   const char* s = value.is<const char*>() ? value.as<const char*>() : nullptr;
   return s != nullptr && s[0] != '\0' ? s : nullptr;
@@ -72,9 +95,10 @@ FileState readWhole(const char* path, const size_t cap, std::string& raw) {
   return FileState::Ok;
 }
 
-// The parts of a card the reader shows or searches; "signs", "library", "over" and "instead" are for Bugout's AI.
+// The parts of a card the reader shows or searches ("library" and "cat" are for Bugout Kit only).
 void cardFilter(JsonObject card) {
-  for (const char* key : {"id", "title", "emergency", "keys", "loose", "unless", "steps", "dont", "help", "sources"})
+  for (const char* key : {"id", "title", "emergency", "keys", "loose", "unless", "signs", "over", "instead", "steps",
+                          "dont", "help", "sources"})
     card[key] = true;
 }
 
@@ -85,6 +109,7 @@ bool addCard(JsonVariantConst card, const bool emergency, CardSet& set) {
   std::vector<const char*> list;
   Card out;
   out.title = set.text.add(title);
+  out.id = set.text.add(card["id"] | "");
   out.emergency = emergency;
   if (!readList(card["steps"], true, list)) return false;
   out.steps = set.text.addList(list);
@@ -98,11 +123,19 @@ bool addCard(JsonVariantConst card, const bool emergency, CardSet& set) {
   out.keys = set.text.addList(list);
   if (!readList(card["loose"], false, list)) return false;
   out.loose = set.text.addList(list);
-  std::vector<std::string> unless;
-  if (!readUnless(card["unless"], unless)) return false;
+  if (!readList(card["over"], false, list)) return false;
+  out.over = set.text.addList(list);
+  if (!readList(card["instead"], false, list)) return false;
+  out.instead = set.text.addList(list);
+  std::vector<std::string> joined;
+  if (!readUnless(card["unless"], joined)) return false;
   list.clear();
-  for (const auto& entry : unless) list.push_back(entry.c_str());
+  for (const auto& entry : joined) list.push_back(entry.c_str());
   out.unless = set.text.addList(list);
+  if (!readSigns(card["signs"], joined)) return false;
+  list.clear();
+  for (const auto& entry : joined) list.push_back(entry.c_str());
+  out.signs = set.text.addList(list);
   set.cards.push_back(out);
   return true;
 }
@@ -149,23 +182,63 @@ bool startsAWord(const std::string& query, const std::string& foldedWords) {
   return false;
 }
 
+// A "signs" entry (readSigns) fits: the query has a word from every one of its groups.
+bool signFits(const std::string& query, const char* entry) {
+  const char* start = entry;
+  bool group = false;
+  while (true) {
+    const size_t n = strcspn(start, "\t\n");
+    if (!group) group = hasWord(query, std::string(start, n).c_str());
+    const char end = start[n];
+    if (end != '\t') {
+      if (!group || end == '\0') return group;
+      group = false;
+    }
+    start += n + 1;
+  }
+}
+
+bool rulesOut(const CardSet& set, const Card& card, const std::string& query) {
+  for (int i = 0; i < card.unless.count; ++i)
+    if (ruledOut(query, set.text.item(card.unless, i))) return true;
+  return false;
+}
+
+// Bugout Kit's own score for a card (mux/web/index.html matchCards): each key found counts its words plus one.
+// Above 0, the card is confirmed.
+int keyScore(const CardSet& set, const Card& card, const std::string& query) {
+  int score = 0;
+  for (int i = 0; i < card.keys.count; ++i) {
+    const char* key = set.text.item(card.keys, i);
+    if (hasWord(query, key)) score += 2 + static_cast<int>(std::count(key, key + strlen(key), ' '));
+  }
+  return score;
+}
+
+bool anySign(const CardSet& set, const Card& card, const std::string& query) {
+  for (int i = 0; i < card.signs.count; ++i)
+    if (signFits(query, set.text.item(card.signs, i))) return true;
+  return false;
+}
+
 enum class Match : uint8_t { None, Weak, Strong };
 
-// One card in one language. Bugout Kit's matching (keys, then loose words, and "unless" ruling a card out), without
-// its "signs" (whole-sentence descriptions, for Ask Bugout), plus partly typed words.
-Match matchCard(const CardSet& set, const Card& card, const std::string& query) {
+// For cards Bugout Kit does not confirm, the reader's own suggestions: a partly typed word of the title or a key, then
+// the card's weaker words.
+Match suggest(const CardSet& set, const Card& card, const std::string& query) {
   const Text& t = set.text;
-  for (int i = 0; i < card.unless.count; ++i)
-    if (ruledOut(query, t.item(card.unless, i))) return Match::None;
   std::string words = fold(t.at(card.title));
-  for (int i = 0; i < card.keys.count; ++i) {
-    if (hasWord(query, t.item(card.keys, i))) return Match::Strong;
-    words += fold(t.item(card.keys, i)).substr(1);
-  }
+  for (int i = 0; i < card.keys.count; ++i) words += fold(t.item(card.keys, i)).substr(1);
   if (startsAWord(query, words)) return Match::Strong;
   for (int i = 0; i < card.loose.count; ++i)
     if (hasWord(query, t.item(card.loose, i))) return Match::Weak;
   return Match::None;
+}
+
+bool lists(const CardSet& set, const Span& ids, const Card& card) {
+  for (int i = 0; i < ids.count; ++i)
+    if (strcmp(set.text.item(ids, i), set.text.at(card.id)) == 0) return true;
+  return false;
 }
 
 // Two-byte UTF-8 Latin letters folded to their plain letter; 0 for anything else.
@@ -209,12 +282,16 @@ std::string fold(const char* text) {
   while (*p) {
     const unsigned char c = *p;
     char letter = 0;
-    if (c == '\'') {
+    if (c == '\'' || c == '`') {
       ++p;
       continue;
     }
     if (c == 0xE2 && p[1] == 0x80 && p[2] == 0x99) {  // ’ (U+2019): "can’t" folds like "can't"
       p += 3;
+      continue;
+    }
+    if (c == 0xC2 && p[1] == 0xB4) {  // ´ typed as an apostrophe
+      p += 2;
       continue;
     }
     if (c < 0x80) {
@@ -250,16 +327,19 @@ void Pack::release() {
   std::vector<Country>().swap(nums.countries);
   nums.state = FileState::Missing;
   cardDate.clear();
+  cardVersion.clear();
   checked = 0;
 }
 
-void Pack::load() {
+void Pack::load(const char* dir) {
   release();
+  const std::string enPath = std::string(dir) + "/cards.json", esPath = std::string(dir) + "/cards-es.json",
+                    numbersPath = std::string(dir) + "/emergency.json";
   std::string raw;
 
   // English: the card list itself, its order and which cards are emergencies.
   en.file = kCardsEn;
-  en.state = readWhole(kCardsEn, kCardsCap, raw);
+  en.state = readWhole(enPath.c_str(), kCardsCap, raw);
   if (en.state == FileState::Ok) {
     JsonDocument filter;
     filter["version"] = true;
@@ -281,6 +361,7 @@ void Pack::load() {
       en.disclaimer = en.text.add(disclaimer ? disclaimer : "");
       checked = en.text.add(note ? note : "");
       const char* version = nonEmpty(doc["version"]);
+      cardVersion = version ? version : "";
       // "2026-12-26g": the date, without the letter for the day's revision
       if (version && strlen(version) >= 10 && version[4] == '-' && version[7] == '-') cardDate.assign(version, 10);
       for (JsonVariantConst card : cards) {
@@ -295,7 +376,7 @@ void Pack::load() {
     // Spanish: the same cards by id, in the English order. Needs the English file for that order.
     if (en.state == FileState::Ok) {
       es.file = kCardsEs;
-      es.state = readWhole(kCardsEs, kCardsCap, raw);
+      es.state = readWhole(esPath.c_str(), kCardsCap, raw);
       if (es.state == FileState::Ok) {
         JsonDocument esFilter;
         esFilter["disclaimer"] = true;
@@ -334,7 +415,7 @@ void Pack::load() {
           cardDate.c_str());
 
   // Numbers.
-  nums.state = readWhole(kNumbers, kNumbersCap, raw);
+  nums.state = readWhole(numbersPath.c_str(), kNumbersCap, raw);
   if (nums.state == FileState::Ok) {
     JsonDocument doc;
     const auto error = deserializeJson(doc, raw);
@@ -387,18 +468,47 @@ std::vector<int> Pack::listOrder() const {
 
 std::vector<int> Pack::search(const std::string& typed) const {
   std::vector<int> found;
+  confirmedCount = 0;
   const std::string query = fold(typed.c_str());
   if (query.size() < 2 || en.state != FileState::Ok) return found;
   const std::vector<int> order = listOrder();
-  std::vector<Match> best(en.cards.size(), Match::None);
-  for (const CardSet* set : {&en, &es}) {
-    if (set->state != FileState::Ok || set->cards.size() != en.cards.size()) continue;
-    for (size_t i = 0; i < set->cards.size(); ++i) best[i] = std::max(best[i], matchCard(*set, set->cards[i], query));
+  const int total = static_cast<int>(en.cards.size());
+  const bool both = es.state == FileState::Ok && es.cards.size() == en.cards.size();
+  std::vector<bool> out(total, false);
+  std::vector<float> score(total, 0.0f);
+  for (int i = 0; i < total; ++i) {
+    out[i] = rulesOut(en, en.cards[i], query) || (both && rulesOut(es, es.cards[i], query));
+    if (out[i]) continue;
+    score[i] = static_cast<float>(keyScore(en, en.cards[i], query) + (both ? keyScore(es, es.cards[i], query) : 0));
+    if (anySign(en, en.cards[i], query) || (both && anySign(es, es.cards[i], query))) score[i] += 4;
+  }
+  // "instead": this card replaces another one that also fits (bleeding after a birth is not a wound).
+  std::vector<int> confirmed;
+  for (int i = 0; i < total; ++i) {
+    if (score[i] <= 0) continue;
+    for (int j = 0; j < total && !out[i]; ++j)
+      if (score[j] > 0 && lists(en, en.cards[j].instead, en.cards[i])) out[i] = true;
+    if (!out[i]) confirmed.push_back(i);
+  }
+  // "over": this card goes before another one that also fits. Same order of steps as Bugout Kit.
+  for (const int i : confirmed)
+    for (const int j : confirmed)
+      if (lists(en, en.cards[i].over, en.cards[j])) score[i] = std::max(score[i], score[j] + 0.5f);
+  std::stable_sort(confirmed.begin(), confirmed.end(), [&score](int a, int b) { return score[a] > score[b]; });
+  found = confirmed;
+  confirmedCount = confirmed.size();
+
+  std::vector<Match> best(total, Match::None);
+  for (int i = 0; i < total; ++i) {
+    if (out[i] || score[i] > 0) continue;
+    best[i] = suggest(en, en.cards[i], query);
+    if (both) best[i] = std::max(best[i], suggest(es, es.cards[i], query));
   }
   for (const Match want : {Match::Strong, Match::Weak})
     for (const int i : order)
       if (best[i] == want) found.push_back(i);
-  LOG_INF("BUG", "Search \"%s\": %u cards", query.c_str(), static_cast<unsigned>(found.size()));
+  LOG_INF("BUG", "Search \"%s\": %u cards, %u confirmed", query.c_str(), static_cast<unsigned>(found.size()),
+          static_cast<unsigned>(confirmedCount));
   return found;
 }
 

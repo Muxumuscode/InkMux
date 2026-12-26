@@ -3,8 +3,8 @@
 
 Mirrors src/activities/bugout/BugoutPagesActivity.cpp: each step (and the Don't, Get-help and Sources screens) is
 wrapped in the built-in reader font at 18 pt, then 16, 14 and 12 pt until it fits the text area whole. A screen that
-does not fit even at 12 pt would go on over two pages; this script reports it as a failure. It also runs a few
-searches through the same matching rules as src/bugout/BugoutPack.cpp.
+does not fit even at 12 pt would go on over two pages; this script reports it as a failure.
+The search is checked by test/bugout, with the reader's own code.
 
 The page size is an estimate on the small side (portrait 540 x 960, header, title, buttons and footer taken off).
 The device check, CMD:OPEN:bugoutcheck over serial, measures with the real layout and logs "BUGOUT CHECK".
@@ -16,7 +16,6 @@ Needs Pillow (pip install pillow).
 import argparse
 import json
 import sys
-import unicodedata
 from pathlib import Path
 
 from PIL import ImageFont
@@ -106,43 +105,6 @@ def card_screens(card, lab):
     return screens
 
 
-def fold(text):
-    text = unicodedata.normalize("NFD", text.lower())
-    text = "".join(c for c in text if not unicodedata.combining(c)).replace("'", "").replace("\u2019", "")
-    out = "".join(c if (c.isascii() and c.isalnum()) else " " for c in text)
-    return " " + " ".join(out.split()) + " "
-
-
-def has_word(query, phrase):
-    """Bugout Kit's hasWord: more than 4 letters matches a word's start, shorter only the word or its plural."""
-    k = fold(phrase)
-    if len(k) < 3:
-        return False
-    k = k[:-1]
-    return k in query if len(k) > 5 else (k + " " in query or k + "s " in query)
-
-
-def match(card, query):
-    for u in card.get("unless", []):
-        if all(has_word(query, w) for w in ([u] if isinstance(u, str) else u)):
-            return 0
-    if any(has_word(query, k) for k in card.get("keys", [])):
-        return 2
-    words = fold(card["title"]) + "".join(fold(k)[1:] for k in card.get("keys", []))
-    if any(" " + w in words for w in query.split() if len(w) >= 4):
-        return 2
-    if any(has_word(query, w) for w in card.get("loose", [])):
-        return 1
-    return 0
-
-
-def search(en_cards, es_cards, typed):
-    query = fold(typed)
-    order = [c for c in en_cards if c.get("emergency")] + [c for c in en_cards if not c.get("emergency")]
-    best = {c["id"]: max(match(c, query), match({**es_cards[c["id"]], "id": c["id"]}, query)) for c in en_cards}
-    return [c for want in (2, 1) for c in order if best[c["id"]] == want]
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder")
@@ -184,11 +146,6 @@ def main():
                     print(f"  FAIL {lang} {card['id']}: {label} does not fit at {POINTS[-1]} pt (needs two pages)")
         print(f"{lang}: {len(en['cards'])} cards, {screens_total} screens; by size: "
               + ", ".join(f"{p} pt {n}" for p, n in sizes.items()))
-
-    print("\nSearch (same rules as the reader):")
-    for typed in ["snake", "quemadura", "burn", "cut", "blood sugar", "can't breathe", "atragantado", "xyzzy"]:
-        found = search(en["cards"], es["cards"], typed)
-        print(f"  {typed!r}: " + (", ".join(c["id"] for c in found) if found else "Not covered"))
 
     print("\nAll cards fit." if failures == 0 else f"\n{failures} screen(s) need two pages.")
     return 1 if failures else 0
