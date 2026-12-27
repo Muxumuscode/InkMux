@@ -69,6 +69,8 @@ enum class XtchRenderPass { Base, Lsb, Msb };
 
 bool streamXtchRenderPass(const Xtc& xtc, const uint32_t pageIndex, const uint16_t pageWidth, const uint16_t pageHeight,
                           const GfxRenderer& renderer, const XtchRenderPass pass) {
+  // XTC pages are rendered for the panel: draw them in physical pixels.
+  const GfxRenderer::PhysicalScope physical(renderer);
   const size_t planeSize = (static_cast<size_t>(pageWidth) * pageHeight + 7) / 8;
   const size_t colBytes = (pageHeight + 7) / 8;
   const xtc::XtcError error =
@@ -180,8 +182,11 @@ void XtcReaderActivity::onExit() {
   // can display the cover on the very first render without a loading popup.
   if (xtc &&
       static_cast<CrossPointSettings::UI_THEME>(SETTINGS.uiTheme) == CrossPointSettings::UI_THEME::LYRA_CAROUSEL) {
-    xtc->generateThumbBmp(LyraCarouselTheme::kCenterCoverW, LyraCarouselTheme::kCenterCoverH);
-    xtc->generateThumbBmp(LyraCarouselTheme::kSideCoverW, LyraCarouselTheme::kSideCoverH);
+    // Thumbs are generated at physical pixels: the theme's size times the board's UI scale.
+    xtc->generateThumbBmp(static_cast<uint16_t>(UITheme::coverThumbPixels(LyraCarouselTheme::kCenterCoverW)),
+                          static_cast<uint16_t>(UITheme::coverThumbPixels(LyraCarouselTheme::kCenterCoverH)));
+    xtc->generateThumbBmp(static_cast<uint16_t>(UITheme::coverThumbPixels(LyraCarouselTheme::kSideCoverW)),
+                          static_cast<uint16_t>(UITheme::coverThumbPixels(LyraCarouselTheme::kSideCoverH)));
   }
 
   xtc.reset();
@@ -351,7 +356,11 @@ void XtcReaderActivity::loop() {
     return;
   }
 
-  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput)) {
+  // On the Metalio E-Ink 4 Plus the Select key can carry another short-press
+  // action; readerButtonShortcuts reports it below.
+  const bool confirmOpensMenu =
+      mappedInput.wasReleased(MappedInputManager::Button::Confirm) && !readerButtonShortcuts.queueSelectShortAction();
+  if (confirmOpensMenu || ReaderUtils::isTouchMenuGesture(mappedInput)) {
     openReaderMenu();
     return;
   }
@@ -436,6 +445,10 @@ void XtcReaderActivity::loop() {
         case CrossPointSettings::IGNORE:
           // XTC pages are pre-rendered; font size and rotation do not apply.
           break;
+        case CrossPointSettings::SIDE_READER_MENU:
+          // The Select key's short press, held back while a double press was possible.
+          openReaderMenu();
+          return;
         default: {
           const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(side.action);
           if (action == CrossPointSettings::QUICK_LOCK)
@@ -450,7 +463,7 @@ void XtcReaderActivity::loop() {
   }
 
   const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);
-  const bool frontPrev = mappedInput.wasReleased(MappedInputManager::Button::Left);
+  const bool frontPrev = ReaderUtils::wasFrontPageKeyReleased(mappedInput, true);
   const bool powerReleased = mappedInput.wasReleased(MappedInputManager::Button::Power);
   if (longPowerPageTurnHandled && (powerReleased || !mappedInput.isPressed(MappedInputManager::Button::Power))) {
     longPowerPageTurnHandled = false;
@@ -482,7 +495,7 @@ void XtcReaderActivity::loop() {
     longPowerPageTurnHandled = true;
   }
   const bool powerPageTurn = shortPowerTurn || longPowerTurn || timedLongPowerTurn;
-  const bool frontNext = mappedInput.wasReleased(MappedInputManager::Button::Right) || powerPageTurn;
+  const bool frontNext = ReaderUtils::wasFrontPageKeyReleased(mappedInput, false) || powerPageTurn;
 
   const bool prevTriggered = tilt.prev || frontPrev || touch.prev || shortcutPreviousPage;
   const bool nextTriggered = tilt.next || frontNext || touch.next || shortcutPageTurn;
@@ -1554,17 +1567,22 @@ void XtcReaderActivity::renderPage(const uint32_t pageToRender) {
   // 1-bit mode: 8 pixels per byte, MSB first
   const size_t srcRowBytes = (pageWidth + 7) / 8;  // 60 bytes for 480 width
 
-  for (uint16_t srcY = 0; srcY < maxSrcY; srcY++) {
-    const size_t srcRowStart = srcY * srcRowBytes;
+  {
+    // XTC pages are rendered for the panel: draw them in physical pixels. The
+    // status bar overlays below stay in the UI's units.
+    const GfxRenderer::PhysicalScope physical(renderer);
+    for (uint16_t srcY = 0; srcY < maxSrcY; srcY++) {
+      const size_t srcRowStart = srcY * srcRowBytes;
 
-    for (uint16_t srcX = 0; srcX < pageWidth; srcX++) {
-      // Read source pixel (MSB first, bit 7 = leftmost pixel)
-      const size_t srcByte = srcRowStart + srcX / 8;
-      const size_t srcBit = 7 - (srcX % 8);
-      const bool isBlack = !((pageBuffer[srcByte] >> srcBit) & 1);  // XTC: 0 = black, 1 = white
+      for (uint16_t srcX = 0; srcX < pageWidth; srcX++) {
+        // Read source pixel (MSB first, bit 7 = leftmost pixel)
+        const size_t srcByte = srcRowStart + srcX / 8;
+        const size_t srcBit = 7 - (srcX % 8);
+        const bool isBlack = !((pageBuffer[srcByte] >> srcBit) & 1);  // XTC: 0 = black, 1 = white
 
-      if (isBlack) {
-        renderer.drawPixel(srcX, srcY, true);
+        if (isBlack) {
+          renderer.drawPixel(srcX, srcY, true);
+        }
       }
     }
   }
@@ -1666,6 +1684,8 @@ bool XtcReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, con
 
   renderer.clearScreen();
 
+  // XTC pages are rendered for the panel: draw them in physical pixels.
+  const GfxRenderer::PhysicalScope physical(renderer);
   if (bitDepth == 2) {
     // 2-bit XTH: draw all non-white pixels as black (BW pass only)
     const size_t planeSize = (static_cast<size_t>(pageWidth) * pageHeight + 7) / 8;

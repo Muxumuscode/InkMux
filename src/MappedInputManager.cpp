@@ -11,6 +11,7 @@
 #include "CrossPointSettings.h"
 #include "DeviceCapabilities.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #if CROSSINK_APP_CAP_TOUCH
 #include <CrossInkHalFrontlight.h>
 
@@ -119,11 +120,95 @@ ButtonIndex mapSideButtonForReaderOrientation(const ButtonIndex button, const bo
 size_t buttonIndex(MappedInputManager::Button button) { return static_cast<size_t>(button); }
 #endif
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// The role a key of the Metalio E-Ink 4 Plus plays on a book page. The bezel's
+// left and right keys (bezelKey, physical BTN_UP and BTN_DOWN) are the Left and
+// Right pair, the volume keys the Up and Down pair. A pair set to follow the
+// orientation takes the role its place gives it with the reader turned:
+//   turned clockwise          the bezel keys sit on the left edge, left key on top;
+//                             the volume keys on the bottom edge, volume up at the right
+//   turned counter-clockwise  the bezel keys sit on the right edge, right key on top;
+//                             the volume keys on the top edge, volume up at the left
+//   upside down               both pairs keep their axis with the ends exchanged
+// byPlace asks for the place alone, as if both pairs followed the orientation.
+MappedInputManager::Button plusReaderRole(const bool bezelKey, const ButtonIndex physical, const bool byPlace = false) {
+  using Button = MappedInputManager::Button;
+  const bool first = physical == HalGPIO::BTN_UP;  // the bezel's left key, or volume up
+  const bool follows =
+      byPlace || (bezelKey ? SETTINGS.bezelKeysOrientationAware : SETTINGS.sideButtonOrientationAware);
+  const uint8_t orientation = follows ? SETTINGS.orientation : static_cast<uint8_t>(CrossPointSettings::PORTRAIT);
+  if (bezelKey) {
+    switch (orientation) {
+      case CrossPointSettings::LANDSCAPE_CW:
+        return first ? Button::Up : Button::Down;
+      case CrossPointSettings::LANDSCAPE_CCW:
+        return first ? Button::Down : Button::Up;
+      case CrossPointSettings::INVERTED:
+        return first ? Button::Right : Button::Left;
+      default:
+        return first ? Button::Left : Button::Right;
+    }
+  }
+  switch (orientation) {
+    case CrossPointSettings::LANDSCAPE_CW:
+      return first ? Button::Right : Button::Left;
+    case CrossPointSettings::LANDSCAPE_CCW:
+      return first ? Button::Left : Button::Right;
+    case CrossPointSettings::INVERTED:
+      return first ? Button::Down : Button::Up;
+    default:
+      return first ? Button::Up : Button::Down;
+  }
+}
+
+// What a short press does in a role on a book page: the Volume Buttons page
+// for Up and Down, the Front Buttons page for Left and Right.
+uint8_t plusRoleShortAction(const MappedInputManager::Button role) {
+  switch (role) {
+    case MappedInputManager::Button::Up:
+      return SETTINGS.sideButtonUpShort;
+    case MappedInputManager::Button::Down:
+      return SETTINGS.sideButtonDownShort;
+    case MappedInputManager::Button::Left:
+      return SETTINGS.frontButtonLeftShort;
+    default:
+      return SETTINGS.frontButtonRightShort;
+  }
+}
+#endif
+
 }  // namespace
+
+bool MappedInputManager::wasReleasedByPlace(const Button button) const {
+  placeQuery = true;
+  const bool released = wasReleased(button);
+  placeQuery = false;
+  return released;
+}
+
+bool MappedInputManager::isPressedByPlace(const Button button) const {
+  placeQuery = true;
+  const bool pressed = isPressed(button);
+  placeQuery = false;
+  return pressed;
+}
 
 void MappedInputManager::setMenuMode(const bool enabled) {
   navigationContext.store(static_cast<uint8_t>(renderer.getOrientation()) | (enabled ? MENU_MODE : 0),
                           std::memory_order_relaxed);
+}
+
+void MappedInputManager::discardBufferedTouch() const {
+#if !defined(SIMULATOR) && CROSSINK_APP_CAP_TOUCH && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS)
+  gpio.discardBufferedTouch();
+  // The Home double-tap state lives in main.cpp; it drops its pending tap on
+  // the next frame. Touch-derived state kept here goes now: the SDK ignores the
+  // inherited contact until it lifts, so its release never arrives to clear it.
+  homeGestureResetPending = true;
+  deferredHomeGesture = false;
+  touchHeldOverrideValid = false;
+  suppressTouchTap = false;
+#endif
 }
 
 void MappedInputManager::update() const {
@@ -135,6 +220,69 @@ void MappedInputManager::update() const {
   if (!gpio.isPressed(HalGPIO::BTN_UP) && !gpio.wasReleased(HalGPIO::BTN_UP)) suppressPhysicalUpRelease = false;
   if (!gpio.isPressed(HalGPIO::BTN_DOWN) && !gpio.wasReleased(HalGPIO::BTN_DOWN)) suppressPhysicalDownRelease = false;
   updateTwoKeyNavigation();
+  // The owner of a press is decided on its press edge and kept through the release.
+  const uint8_t bezelHeld = gpio.bezelPageKeyMask();
+  for (const auto button : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+    if (!gpio.wasPressed(button)) continue;
+    const auto bit = static_cast<uint8_t>(1u << button);
+    bezelPageKeys = static_cast<uint8_t>((bezelPageKeys & ~bit) | (bezelHeld & bit));
+  }
+#if CROSSINK_APP_CAP_HAPTICS
+  // What this frame holds, for the vibration that answers a touch.
+  HapticFeedback::InputFrame frame;
+  for (const auto button : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+    if (gpio.wasPressed(button) && (bezelHeld & (1u << button))) frame.frontKeyPressed = true;
+  }
+  // The home key between them, unless it is switched off on a book page.
+  if (gpio.hasHomeKey() && !isHomeButtonLockedInReader()) {
+    if (gpio.wasHomeKeyPressed()) frame.frontKeyPressed = true;
+    if (gpio.wasHomeKeyLongPressed()) frame.frontKeyHeld = true;
+  }
+  frame.keyBusy = gpio.wasAnyPressed() || gpio.wasAnyReleased();
+  for (const auto button : {HalGPIO::BTN_BACK, HalGPIO::BTN_CONFIRM, HalGPIO::BTN_LEFT, HalGPIO::BTN_RIGHT,
+                            HalGPIO::BTN_UP, HalGPIO::BTN_DOWN, HalGPIO::BTN_POWER}) {
+    if (gpio.isPressed(button)) frame.keyBusy = true;
+  }
+  if (touchInputEnabled()) {
+    float nx = 0.0f;
+    float ny = 0.0f;
+    unsigned long heldMs = 0;
+    frame.touchDown = gpio.wasTouchDown(nx, ny);
+    frame.touchReleased = gpio.wasTouchReleased();
+    frame.touchHeld = gpio.isTouchHeldAt(nx, ny);
+    if (gpio.isTouchTapCandidate(nx, ny, heldMs)) frame.restingMs = heldMs;
+  }
+  HapticFeedback::onInputFrame(frame);
+#endif
+}
+
+bool MappedInputManager::upDownPressIsBezelKey(const Button button) const {
+  if (button != Button::Up && button != Button::Down) return false;
+  return bezelPageKeys & (1u << mappedSideButtonFor(button));
+}
+
+bool MappedInputManager::bezelKeysActAsFrontPair() const {
+  return readerMode && !(navigationContext.load(std::memory_order_relaxed) & MENU_MODE);
+}
+
+bool MappedInputManager::suppressReaderRoleRelease(const Button button) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  if (!bezelKeysActAsFrontPair()) return false;
+  // Each of the two physical buttons is held by a bezel key or by a volume key;
+  // its release is hidden when that key is the one playing the role.
+  for (const ButtonIndex physical : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+    const bool bezelKey = bezelPageKeys & (1u << physical);
+    if (plusReaderRole(bezelKey, physical) != button) continue;
+    if (physical == HalGPIO::BTN_UP)
+      suppressPhysicalUpRelease = true;
+    else
+      suppressPhysicalDownRelease = true;
+  }
+  return true;
+#else
+  (void)button;
+  return false;
+#endif
 }
 
 bool MappedInputManager::twoKeyNavigationActive() const { return deviceUsesTwoKeyNavigation() && !readerMode; }
@@ -180,6 +328,8 @@ void MappedInputManager::updateTwoKeyNavigation() const {
 }
 
 void MappedInputManager::suppressNextFrontRelease(const Button button) {
+  // A key of the Metalio E-Ink 4 Plus in the Left/Right role is released on BTN_UP/BTN_DOWN.
+  suppressReaderRoleRelease(button);
   const auto physical = mappedFrontButtonFor(button);
   if (physical != kNoButton) suppressedFrontReleases |= 1u << physical;
 #ifdef SIMULATOR
@@ -189,6 +339,7 @@ void MappedInputManager::suppressNextFrontRelease(const Button button) {
 }
 
 void MappedInputManager::suppressNextSideRelease(const Button button) {
+  if (suppressReaderRoleRelease(button)) return;
   const ButtonIndex physical = mappedSideButtonFor(button);
   if (physical == HalGPIO::BTN_UP)
     suppressPhysicalUpRelease = true;
@@ -278,22 +429,61 @@ bool MappedInputManager::mapButton(const Button button, bool (HalGPIO::*fn)(uint
       SETTINGS.sideButtonUpShort == CrossPointSettings::PAGE_TURN ? up : kNoButton,
       SETTINGS.sideButtonDownShort == CrossPointSettings::PAGE_TURN ? down : kNoButton,
   };
+  const bool bezelAsFront = bezelKeysActAsFrontPair();
+  const auto suppressedSideRelease = [&](const ButtonIndex physical) {
+    return fn == &HalGPIO::wasReleased && ((physical == HalGPIO::BTN_UP && suppressPhysicalUpRelease) ||
+                                           (physical == HalGPIO::BTN_DOWN && suppressPhysicalDownRelease));
+  };
+  const auto bezelEvent = [&](const ButtonIndex physical) {
+    return bezelAsFront && (bezelPageKeys & (1u << physical)) && !suppressedSideRelease(physical) &&
+           (gpio.*fn)(physical);
+  };
   const auto sideEvent = [&](const ButtonIndex physical) {
     if (physical == kNoButton) return false;
-    if (fn == &HalGPIO::wasReleased && ((physical == HalGPIO::BTN_UP && suppressPhysicalUpRelease) ||
-                                        (physical == HalGPIO::BTN_DOWN && suppressPhysicalDownRelease)))
-      return false;
+    if (bezelAsFront && (bezelPageKeys & (1u << physical))) return false;
+    if (suppressedSideRelease(physical)) return false;
     return (gpio.*fn)(physical);
   };
 
   const ButtonIndex frontButton = mappedFrontButtonFor(button);
+  const auto frontEvent = [&] {
+    return frontButton != kNoButton && !(suppressedFrontReleases & (1u << frontButton)) && (gpio.*fn)(frontButton);
+  };
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // On a book page each bezel key and each volume key plays one of the four
+  // roles, and a role answers for every key that plays it.
+  const bool role =
+      button == Button::Left || button == Button::Right || button == Button::Up || button == Button::Down;
+  if (bezelAsFront && role) {
+    bool event = (button == Button::Left || button == Button::Right) && frontEvent();
+    for (const ButtonIndex physical : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+      event = event || (plusReaderRole(true, physical, placeQuery) == button && bezelEvent(physical)) ||
+              (plusReaderRole(false, physical, placeQuery) == button && sideEvent(physical));
+    }
+    return event;
+  }
+  // Paging outside the page itself (dictionary definitions): a key pages when
+  // the role it plays has a page turn as its short press.
+  if (bezelAsFront && (button == Button::PageBack || button == Button::PageForward)) {
+    const uint8_t pageTurn =
+        button == Button::PageBack ? CrossPointSettings::PREVIOUS_PAGE : CrossPointSettings::PAGE_TURN;
+    for (const ButtonIndex physical : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {
+      if (plusRoleShortAction(plusReaderRole(true, physical)) == pageTurn && bezelEvent(physical)) return true;
+      if (plusRoleShortAction(plusReaderRole(false, physical)) == pageTurn && sideEvent(physical)) return true;
+    }
+    return false;
+  }
+#endif
 
   switch (button) {
     case Button::Back:
     case Button::Confirm:
+      return frontEvent();
     case Button::Left:
+      return frontEvent() || bezelEvent(HalGPIO::BTN_UP);
     case Button::Right:
-      return frontButton != kNoButton && !(suppressedFrontReleases & (1u << frontButton)) && (gpio.*fn)(frontButton);
+      return frontEvent() || bezelEvent(HalGPIO::BTN_DOWN);
     case Button::Up:
       // Menu directions follow physical placement; page turns retain the reader preference.
       return sideEvent(mappedSideButtonFor(Button::Up));
@@ -441,6 +631,16 @@ bool MappedInputManager::wasCompletedMultiTouchRotation(CompletedRotation& rotat
   rotation.durationMs = source.durationMs;
   renderer.tapToLogical(source.nxCenter, source.nyCenter, rotation.centerX, rotation.centerY);
   return true;
+}
+
+bool MappedInputManager::wasPinch(float& scale) const {
+#ifdef SIMULATOR
+  (void)scale;
+  return false;
+#else
+  // Same gate as the other multi-touch gestures: Disable Touchscreen covers it.
+  return touchInputEnabled() && gpio.wasPinch(scale);
+#endif
 }
 
 bool MappedInputManager::isHomeButtonLockedInReader() const {

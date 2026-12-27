@@ -6,6 +6,11 @@ const std::string& OtaUpdater::getLatestVersion() const { return latestVersion; 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() { return NO_UPDATE; }
 OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback, void*, std::atomic<bool>*) { return NO_UPDATE; }
 #else
+#if !__has_include(<mbedtls/sha256.h>)
+// mbedTLS 4 (ESP-IDF 6) moved the one-shot SHA-256 API behind this opt-in. Set
+// before esp_http_client.h below can bring in mbedTLS headers without it.
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#endif
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <Logging.h>
@@ -17,6 +22,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback, void*, s
 
 #include "AppVersion.h"
 #include "FirmwareFlasher.h"
+#include "OtaForkRelease.h"
 #include "OtaUpdater.h"
 #include "esp_http_client.h"
 #include "esp_ota_ops.h"
@@ -32,8 +38,13 @@ constexpr char latestReleaseUrl[] = CROSSINK_OTA_RELEASE_URL;
 
 #if defined(INKMUX_PRIME) && INKMUX_PRIME
 // InkMux Prime (src/InkMuxBuild.h) has its own app image, so it never updates itself to the public InkMux build.
-constexpr char firmwareAssetStem[] = "inkmux-prime-t5-app";
-constexpr char firmwareAssetName[] = "inkmux-prime-t5-app.bin";
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#define INKMUX_PRIME_ASSET_STEM "inkmux-prime-metalio4plus-app"
+#else
+#define INKMUX_PRIME_ASSET_STEM "inkmux-prime-t5-app"
+#endif
+constexpr char firmwareAssetStem[] = INKMUX_PRIME_ASSET_STEM;
+constexpr char firmwareAssetName[] = INKMUX_PRIME_ASSET_STEM ".bin";
 #elif defined(CROSSINK_OTA_ASSET_STEM)
 // Forks that publish their own releases can name the app image their way.
 constexpr char firmwareAssetStem[] = CROSSINK_OTA_ASSET_STEM;
@@ -115,6 +126,11 @@ int compareVersions(const char* latestVersion, const char* currentVersion) {
     }
   }
 
+  // Same base version: this fork's builds differ only in the counters after it
+  // ("-xray.1-eink4plus.14"), which the four segments above do not reach.
+  const int build = ota_fork::compareBuildCounters(latestVersion, currentVersion);
+  if (build != 0) return build;
+
   if (current.releaseCandidate && !latest.releaseCandidate) return 1;
   return 0;
 }
@@ -165,6 +181,8 @@ bool endsWith(const char* value, const char* suffix) {
 bool isMatchingFirmwareAssetName(const char* assetName) {
   if (assetName == nullptr) return false;
   if (strcmp(assetName, firmwareAssetName) == 0) return true;
+  // This fork's releases: "crossink-<tag>-<device>-firmware.bin".
+  if (ota_fork::isFirmwareAssetName(assetName, CROSSINK_FIRMWARE_DEVICE_TYPE)) return true;
   if (!startsWith(assetName, firmwareAssetStem)) return false;
   if (assetName[strlen(firmwareAssetStem)] != '-') return false;
   return endsWith(assetName, binSuffix);

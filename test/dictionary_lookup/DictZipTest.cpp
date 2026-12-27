@@ -10,6 +10,8 @@
 #include <new>
 #include <string>
 
+#include "src/xray/XRayBook.h"
+
 namespace {
 int failAllocationAfter = -1;
 size_t largestAllowedAllocation = SIZE_MAX;
@@ -182,6 +184,28 @@ TEST_F(DictZipTest, ResolvesTypedHtmlAndBinaryFieldsInExtractedEntry) {
   EXPECT_TRUE(slice.isHtml);
   EXPECT_EQ(files[source.path()].substr(slice.offset, slice.size), "<p>HTML meaning</p>");
   EXPECT_EQ(Dictionary::lookup("word"), "<p>HTML meaning</p>");
+}
+TEST_F(DictZipTest, XRayCardFileReadsAsOneHtmlEntry) {
+  const std::string html = "<p>Summary so far.</p><h4>Relationships</h4><p><b>Molly</b> \xE2\x80\x94 partner</p>";
+  files["/cache/X-Ray/card.ifo"] = xray::CARD_IFO;
+  files["/cache/X-Ray/card.dict"] = html;
+  DictLocation location;
+  location.folderPath = "/cache/X-Ray/card";
+  location.size = html.size();
+  location.found = true;
+  const DictInfo info = Dictionary::readInfo(location.folderPath.c_str());
+  ASSERT_TRUE(info.valid);
+  EXPECT_FALSE(info.isCompressed);
+  DictionaryDefinitionSource source;
+  ASSERT_TRUE(source.open(location));
+  EXPECT_EQ(source.path(), "/cache/X-Ray/card.dict");
+  const auto slice = Dictionary::resolveDefinitionSlice(location, info, source);
+  ASSERT_TRUE(slice.found);
+  EXPECT_TRUE(slice.isHtml);
+  EXPECT_EQ(files[source.path()].substr(slice.offset, slice.size), html);
+  // The card belongs to the book cache, not to the screen: closing the screen keeps it.
+  source.reset();
+  EXPECT_TRUE(files.count("/cache/X-Ray/card.dict"));
 }
 TEST_F(DictZipTest, RejectsOrdinaryGzipMalformedTablesAndOutOfBoundsRanges) {
   install("definition");

@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <FilePublication.h>
+#include <FontFileTypes.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -56,6 +57,13 @@ Rect downloadCancelButtonRect(const GfxRenderer& renderer, const ThemeMetrics& m
 constexpr int FONT_DOWNLOAD_MAX_ATTEMPTS = 3;
 constexpr int FONT_MANIFEST_MAX_ATTEMPTS = 5;
 constexpr uint32_t FONT_DOWNLOAD_RETRY_DELAY_MS = 500;
+// The least time between two redraws of the progress bar while a file comes
+// in; 0 redraws at every progress report (every 64KB / 250ms). A panel that
+// takes half a second per frame is otherwise driven without a pause for the
+// whole download, which leaves it darker for a while afterwards.
+#ifndef FONT_PROGRESS_REDRAW_MS
+#define FONT_PROGRESS_REDRAW_MS 0
+#endif
 
 bool isGitHubReleaseAssetBaseUrl(const std::string& baseUrl) {
   return baseUrl.rfind("https://github.com/", 0) == 0 && baseUrl.find("/releases/download/") != std::string::npos;
@@ -98,8 +106,17 @@ std::string normalizedFontFamilyName(const std::string& familyName) {
   return normalized;
 }
 
+// A manifest file is a .cpfont of one point size ("<Family>_<size>.cpfont"), or, on
+// readers with scalable fonts, a static .ttf/.otf face of the family, which has no
+// size: outPointSize is 0 for it, as the registry records scalable files.
 bool parseManifestPointSize(const char* filename, uint8_t& outPointSize) {
   if (!filename) return false;
+#if CROSSINK_SCALABLE_FONTS
+  if (fontfiles::isScalable(filename)) {
+    outPointSize = 0;
+    return FontInstaller::isValidCpfontFilename(filename);
+  }
+#endif
   static constexpr char kExt[] = ".cpfont";
   static constexpr size_t kExtLen = sizeof(kExt) - 1;
   const size_t nameLen = strlen(filename);
@@ -445,7 +462,8 @@ bool FontDownloadActivity::parseManifest(HalFile& manifestFile) {
         LOG_ERR("FONT", "Malformed manifest file entry: invalid filename %s", fileName);
         return parseError(DeserializationError::InvalidInput);
       }
-      if (CrossPointSettings::isSdFontPointSizeAllowedForRange(pointSize, SETTINGS.sdFontSizeRange)) {
+      // Download Font Size Range picks .cpfont sizes; a scalable face serves every size.
+      if (pointSize == 0 || CrossPointSettings::isSdFontPointSizeAllowedForRange(pointSize, SETTINGS.sdFontSizeRange)) {
         stringBytes += strlen(fileName) + 1;
         ++retainedFileCount;
         hasAllowedFile = true;
@@ -507,7 +525,8 @@ bool FontDownloadActivity::parseManifest(HalFile& manifestFile) {
         return false;
       }
 
-      if (!CrossPointSettings::isSdFontPointSizeAllowedForRange(file.pointSize, SETTINGS.sdFontSizeRange)) {
+      if (file.pointSize != 0 &&
+          !CrossPointSettings::isSdFontPointSizeAllowedForRange(file.pointSize, SETTINGS.sdFontSizeRange)) {
         continue;
       }
 
@@ -567,7 +586,24 @@ bool FontDownloadActivity::installedFilesMatch(const ManifestFamily& family, boo
 
   for (size_t i = 0; i < family.fileCount; ++i) {
     const ManifestFile& file = manifestFiles_[family.fileStart + i];
-    const SdCardFontFileInfo* installedFile = installedFamily->findFile(file.pointSize);
+    const SdCardFontFileInfo* installedFile = nullptr;
+    if (file.pointSize == 0) {
+      // A scalable face is matched by its file name. A family installed as .cpfont
+      // packs has none of them, so the catalog's TTF family shows as an update.
+      if (installedFamily->isScalable() && installedFamily->ensureDetails()) {
+        const size_t nameLength = strlen(file.name);
+        for (const auto& candidate : installedFamily->files) {
+          const size_t pathLength = candidate.path.size();
+          if (pathLength > nameLength && candidate.path[pathLength - nameLength - 1] == '/' &&
+              candidate.path.compare(pathLength - nameLength, nameLength, file.name) == 0) {
+            installedFile = &candidate;
+            break;
+          }
+        }
+      }
+    } else {
+      installedFile = installedFamily->findFile(file.pointSize);
+    }
     if (!installedFile) {
       hasUpdate = true;
       continue;
@@ -917,6 +953,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
         LOG_DBG("FONT", "Retrying %s (%d/%d)", file.name, attempt, FONT_DOWNLOAD_MAX_ATTEMPTS);
       }
       requestUpdateAndWait();
+      lastProgressDrawAt_ = millis();
       if (attempt > 1) delay(FONT_DOWNLOAD_RETRY_DELAY_MS);
 
       result = HttpDownloader::downloadToFile(
@@ -924,6 +961,11 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
           [this](size_t downloaded, size_t total) {
             fileProgress_ = downloaded;
             fileTotal_ = total;
+#if FONT_PROGRESS_REDRAW_MS > 0
+            const uint32_t now = millis();
+            if (downloaded != total && now - lastProgressDrawAt_ < FONT_PROGRESS_REDRAW_MS) return;
+            lastProgressDrawAt_ = now;
+#endif
             requestUpdate(true);
           },
           &cancelRequested_, "", "", downloadOptions);
@@ -974,7 +1016,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
     }
 
     if (!fontInstaller_.validateCpfontFile(tempPath)) {
-      LOG_ERR("FONT", "Invalid .cpfont: %s", tempPath);
+      LOG_ERR("FONT", "Invalid font file: %s", tempPath);
       Storage.remove(tempPath);
       failDownload(std::string("Downloaded font file was invalid: ") + file.name, tr(STR_FONT_DOWNLOAD_CHECKSUM_HINT));
       return;
@@ -988,6 +1030,14 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
     }
     fontsChanged_ = true;
     currentFileIndex_++;
+  }
+
+  // A family folder holds either .cpfont packs or outline faces. When the TTF
+  // family replaces packs installed under the same name, the packs go.
+  if (family.fileCount > 0 && manifestFiles_[family.fileStart].pointSize == 0 &&
+      !fontInstaller_.removeBitmapFiles(family.installName.c_str())) {
+    failDownload(tr(STR_FONT_DOWNLOAD_INTERRUPTED), tr(STR_FONT_DOWNLOAD_RETRY_HINT));
+    return;
   }
 
   fontInstaller_.refreshRegistry();

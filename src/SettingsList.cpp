@@ -81,12 +81,16 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   add(SettingInfo::Enum(StrId::STR_FONT_FAMILY, &CrossPointSettings::fontFamily,
                         {StrId::STR_LEXEND_DECA, StrId::STR_BITTER}, "fontFamily", StrId::STR_CAT_READER));
   add(buildBuiltinFontSizeSetting());
+#if !(defined(FONT_MANIFEST_SCALABLE_ONLY) && FONT_MANIFEST_SCALABLE_ONLY)
+  // Which .cpfont sizes the font downloader fetches. A build whose catalog has
+  // only TTF/OTF faces (each serves every size) leaves the setting out.
   add(SettingInfo::Enum(StrId::STR_SD_FONT_SIZE_RANGE, &CrossPointSettings::sdFontSizeRange,
                         {StrId::STR_FONT_RANGE_TEENSY, StrId::STR_FONT_RANGE_TINY, StrId::STR_FONT_RANGE_XLARGE,
                          StrId::STR_FONT_RANGE_ALL},
                         "sdFontSizeRange", StrId::STR_CAT_READER)
           .withEnumRawValues({CrossPointSettings::SD_FONT_RANGE_TEENSY, CrossPointSettings::SD_FONT_RANGE_TINY,
                               CrossPointSettings::SD_FONT_RANGE_XLARGE, CrossPointSettings::SD_FONT_RANGE_ALL}));
+#endif
   add(SettingInfo::Value(StrId::STR_LINE_SPACING, &CrossPointSettings::lineHeightPercent,
                          {CrossPointSettings::MIN_LINE_HEIGHT_PERCENT, CrossPointSettings::MAX_LINE_HEIGHT_PERCENT,
                           CrossPointSettings::LINE_HEIGHT_PERCENT_STEP},
@@ -193,6 +197,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   add(SettingInfo::Enum(StrId::STR_WORD_HOLD_ACTION, &CrossPointSettings::wordHoldAction,
                         {StrId::STR_LOOKUP_SHORT, StrId::STR_CLIP, StrId::STR_ASK}, "wordHoldAction",
                         StrId::STR_CAT_CONTROLS));
+  add(buildWordHoldTimeSetting());
 #endif
   add(SettingInfo::Toggle(StrId::STR_PINCH_FONT_RESIZE, &CrossPointSettings::pinchFontResizeEnabled,
                           "pinchFontResizeEnabled", StrId::STR_CAT_CONTROLS));
@@ -308,6 +313,21 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                    "frontButtonLeftLong"));
   add(buildSideButtonActionSetting(StrId::STR_LONG_PRESS_RIGHT_ACTION, &CrossPointSettings::frontButtonRightLong,
                                    "frontButtonRightLong"));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  add(buildPlusShortPressSetting(&CrossPointSettings::frontButtonLeftShort, "frontButtonLeftShort", false));
+  add(buildPlusShortPressSetting(&CrossPointSettings::frontButtonRightShort, "frontButtonRightShort", false));
+  add(buildPlusShortPressSetting(&CrossPointSettings::selectButtonShort, "selectButtonShort", true));
+  add(buildPlusShortPressSetting(&CrossPointSettings::selectButtonDouble, "selectButtonDouble", true,
+                                 StrId::STR_DOUBLE_PRESS_ACTION));
+  add(SettingInfo::Toggle(StrId::STR_ORIENTATION_AWARE, &CrossPointSettings::bezelKeysOrientationAware,
+                          "bezelKeysOrientationAware", StrId::STR_CAT_CONTROLS));
+  add(SettingInfo::Enum(StrId::STR_HAPTIC_FEEDBACK, &CrossPointSettings::hapticFeedback,
+                        {StrId::STR_HAPTIC_OFF, StrId::STR_HAPTIC_SCREEN_ONLY, StrId::STR_HAPTIC_SCREEN_KEYS},
+                        "hapticFeedback", StrId::STR_CAT_CONTROLS));
+  add(SettingInfo::Enum(StrId::STR_HAPTIC_INTENSITY, &CrossPointSettings::hapticIntensity,
+                        {StrId::STR_HAPTIC_LOW, StrId::STR_HAPTIC_MEDIUM, StrId::STR_HAPTIC_HIGH}, "hapticIntensity",
+                        StrId::STR_CAT_CONTROLS));
+#endif
   add(buildShortcutSetting(StrId::STR_LONG_PRESS_BACK_ACTION, &CrossPointSettings::longPressBackAction,
                            "longPressBackAction", ShortcutOptionCatalog::LongPress));
   add(buildShortcutSetting(StrId::STR_LONG_PRESS_MENU_ACTION, &CrossPointSettings::longPressMenuAction,
@@ -391,6 +411,15 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                          "frontlightBrightness"));
   add(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
   add(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  add(buildPanelVcomSetting());
+  // The factory's panel record as last read from the Bluetooth audio chip:
+  // persisted, category-less so it stays off the Settings screen.
+  add(SettingInfo::Value16(StrId::STR_PANEL_VCOM_LABEL, &CrossPointSettings::panelVcomRecordMv,
+                           {0, HalPanelVcom::MAX_MV, 1}, "panelVcomRecordMv"));
+  add(SettingInfo::Toggle(StrId::STR_PAGE_TURN_ANIMATION, &CrossPointSettings::pageTurnAnimation,
+                          "pageTurnAnimation", StrId::STR_CAT_DISPLAY));
+#endif
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   add(SettingInfo::DynamicEnum(

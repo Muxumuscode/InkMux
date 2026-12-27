@@ -7,6 +7,17 @@
 #endif
 #include "activities/ScreenTransitionRefresh.h"
 
+// A "Disconnect USB Drive" button on the connected screen, with a confirmation.
+// For readers that can sit on that screen with no way out but the cable: the
+// EEGO A4, and the Metalio E-Ink 4 Plus, where a computer's safe removal that
+// sends no eject command (Windows' tray icon) leaves the reader suspended and
+// still mounted, which looks the same as a computer that went to sleep.
+#if (FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_METALIO_EINK4_PLUS) && !defined(SIMULATOR)
+#define CROSSINK_USB_DRIVE_MANUAL_DISCONNECT 1
+#else
+#define CROSSINK_USB_DRIVE_MANUAL_DISCONNECT 0
+#endif
+
 class UsbDriveActivity final : public Activity {
  public:
   UsbDriveActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -43,7 +54,7 @@ class UsbDriveActivity final : public Activity {
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)
   UsbDriveUnplugDetector unplugDetector;
 #endif
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
   bool canRequestManualDisconnect() const;
   void attemptManualDisconnect();
   bool confirmManualDisconnect = false;

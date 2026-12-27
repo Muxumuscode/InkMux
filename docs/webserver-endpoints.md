@@ -56,7 +56,9 @@ Response:
 | `rssi` | number | Wi-Fi RSSI in dBm; `0` in AP mode |
 | `freeHeap` | number | Free heap in bytes |
 | `uptime` | number | Seconds since boot |
-| `device` | string | `"X3"` or `"X4"` hardware detection, or the board name |
+| `device` | string | `"X3"` or `"X4"` on the C3 build (hardware detection); on other builds the board profile name, e.g. `"metalio_eink4_plus"` |
+| `screenWidth` | number | Metalio E-Ink 4 Plus build only: panel's short edge in pixels (portrait width, `684`); the Files page sizes optimized EPUB images to it on boards it has no built-in profile for |
+| `screenHeight` | number | Metalio E-Ink 4 Plus build only: panel's long edge in pixels (portrait height, `1216`) |
 | `embeddedFonts` | boolean | Whether the firmware supports EPUB publisher fonts. File Manager keeps embedded fonts by default only when this is true; a remembered or manual upload choice takes precedence. |
 | `serial` | string | Device serial number from eFuse, or `"Not found"` when unavailable |
 

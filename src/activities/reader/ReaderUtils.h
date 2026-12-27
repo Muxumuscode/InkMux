@@ -230,17 +230,31 @@ inline bool isTouchMenuDismissGesture(const MappedInputManager& input) {
   return input.hasTouch() && input.hasHomeKey() && input.wasLightPanelGesture();
 }
 
+// A front-key release that ReaderButtonShortcuts did not follow from its press
+// (the key went down before the page was up, or a chord injected the release)
+// still turns the page. On the Metalio E-Ink 4 Plus a bezel key that was given
+// another short-press action is left out, so it can never turn a page by this path.
+inline bool wasFrontPageKeyReleased(const MappedInputManager& input, const bool previous) {
+  const auto button = previous ? MappedInputManager::Button::Left : MappedInputManager::Button::Right;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const uint8_t assigned = previous ? SETTINGS.frontButtonLeftShort : SETTINGS.frontButtonRightShort;
+  const uint8_t pageTurn = previous ? CrossPointSettings::PREVIOUS_PAGE : CrossPointSettings::PAGE_TURN;
+  if (assigned != pageTurn && !input.hasInjectedRelease(button)) return false;
+#endif
+  return input.wasReleased(button);
+}
+
 inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   const auto tilt = detectReaderTiltPageTurn(halTiltSensor, SETTINGS.tiltPageTurn, SETTINGS.tiltNextPageOnly);
 
-  const bool frontPrev = input.wasReleased(MappedInputManager::Button::Left);
+  const bool frontPrev = wasFrontPageKeyReleased(input, true);
   const bool powerReleased = input.wasReleased(MappedInputManager::Button::Power);
   const bool shortPowerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
                               input.getHeldTime() < SETTINGS.getPowerButtonLongPressDuration();
   const bool longPowerTurn = SETTINGS.longPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && powerReleased &&
                              input.getHeldTime() >= SETTINGS.getPowerButtonLongPressDuration();
   const bool powerTurn = shortPowerTurn || longPowerTurn;
-  const bool frontNext = input.wasReleased(MappedInputManager::Button::Right) || powerTurn;
+  const bool frontNext = wasFrontPageKeyReleased(input, false) || powerTurn;
 
   // Side-button actions are resolved by ReaderButtonShortcuts in each reader.
   return {tilt.prev || frontPrev, tilt.next || frontNext, false, tilt.prev || tilt.next};

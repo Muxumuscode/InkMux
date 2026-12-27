@@ -27,6 +27,7 @@
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
 #include "DeferredGrayscale.h"
+#include "PreparedPage.h"
 #include "EndOfBookOptions.h"
 #include "EpubLinkReturnState.h"
 #include "EpubReaderMenuModel.h"
@@ -210,6 +211,12 @@ class EpubReaderActivity final : public Activity {
   static constexpr uint8_t HEAP_SHAPE_REDRAW_DICT = 1U << 1;
   unsigned long lastPageTurnTime = 0UL;
   std::atomic<unsigned long> pageTurnDuration{0};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Set by a page turn and taken by the render that paints its page, which
+  // then asks the panel for a wipe in that direction. Both run under RenderLock.
+  enum class PageWipe : uint8_t { None, Forward, Backward };
+  PageWipe pendingPageWipe = PageWipe::None;
+#endif
   ManualPageTurnQueue pendingManualPageTurns;
   QueuedTurnRenderingState queuedTurnRendering;
   bool hyphenationPackChecked = false;
@@ -234,6 +241,21 @@ class EpubReaderActivity final : public Activity {
   int idlePrewarmSpine = -1;
   int idlePrewarmPage = -1;
   int idlePrewarmFontId = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The next page, drawn while this one is read, and the buffers of this page
+  // and the one before it, kept from when they were drawn (see PreparedPages).
+  // Any render discards them all, except the one a turn inside the chapter
+  // asks for, which uses the set that names its page, if there is one.
+  ReaderUtils::PreparedPages preparedPages;
+  // Set by such a turn and taken by the render it requests.
+  bool turnMayUsePreparedPage = false;
+  // A turn inside the chapter has just moved section->currentPage: its render
+  // may use a kept set, and the panel's supply starts if there is one.
+  void expectPreparedPageTurn();
+  // Draws the next page into a set of preparedPages. Called with RenderLock held
+  // from the idle loop; a key or touch stops it. True when it used this tick.
+  bool idlePrepareNextPage();
+#endif
   bool paceSampleWarmupPending = true;
   uint32_t sessionStartPaceMillis = 0;
   uint16_t sessionStartPaceSampleCount = 0;
@@ -325,6 +347,10 @@ class EpubReaderActivity final : public Activity {
   OptionPopup quickActionsPopup;
   ReaderButtonShortcuts readerButtonShortcuts;
   bool touchDictionaryLookupHandled = false;
+  // Whether the book has an X-Ray sidecar: lookups then work without a dictionary and ask
+  // it first. Looked for on first use, not at every book open.
+  enum class XRaySidecar : uint8_t { Unchecked, Absent, Present };
+  XRaySidecar xraySidecar = XRaySidecar::Unchecked;
   int pageLoadRetryCount = 0;
   SectionCacheRepairState sectionCacheRepair;
   enum class BookmarkFeedbackType : uint8_t {
@@ -611,6 +637,10 @@ class EpubReaderActivity final : public Activity {
   bool executeLongPowerButtonAction();
   void handleClippingJump(const ClippingJumpResult& clipping);
   bool handleTouchDictionaryLookup();
+  bool hasXRay();
+  // Lets the lookup screen about to open ask the sidecar, with the page on screen as the
+  // last one read. Every such screen's result handler calls xray::clearActiveBook().
+  void beginXRayLookups();
   void openWordSelect(bool framebufferContainsPage, int initialTouchX = -1, int initialTouchY = -1,
                       bool autoLookupInitialWord = false);
   std::unique_ptr<Page> reloadDictionaryLookupPage(int pageOffset = 0);
@@ -762,9 +792,11 @@ class EpubReaderActivity final : public Activity {
   void setAutoPageTurnIntervalSeconds(uint16_t seconds);
   uint16_t getAutoPageTurnIntervalSeconds() const;
 
+  // lastBuiltChapter, when given, receives the last chapter this call built (-1 for none), also
+  // when it returns false: the caller can tell a book that stopped further on from one that did not.
   static bool prepareBookWhileCharging(const std::string& path, GfxRenderer& renderer,
                                        const SectionBuildOptions& options, bool (*beginWork)(void*) = nullptr,
-                                       void* workContext = nullptr);
+                                       void* workContext = nullptr, int* lastBuiltChapter = nullptr);
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

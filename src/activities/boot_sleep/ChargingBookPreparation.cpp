@@ -72,7 +72,17 @@ bool ChargingBookPreparation::hasExternalPower() {
 
 void ChargingBookPreparation::render(GfxRenderer& renderer, SleepActivity* sleep) {
   if (done.load()) return;
-  LOG_INF("CHG", "Starting charging folder scan");
+  {
+    const auto heap = MemoryBudget::snapshot();
+    if (deferOnLowMemory_ && !MemoryBudget::hasHeapForOptionalEpubRebuild("CHG", "prepare books", 0)) {
+      LOG_INF("CHG", "Internal memory too broken up to prepare (free=%u max=%u); leaving it to a restart",
+              heap.freeHeap, heap.maxAllocHeap);
+      deferred_.store(true);
+      done.store(true);
+      return;
+    }
+    LOG_INF("CHG", "Starting charging folder scan: internal free=%u max=%u", heap.freeHeap, heap.maxAllocHeap);
+  }
 #ifndef SIMULATOR
   Storage.beginOptionalWrites();
 #endif
@@ -93,6 +103,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
   options.onBuildCheckpoint = [] { delay(1); };
   bool snapshotSaved = false;
   bool stopScan = false;
+  unsigned skipped = 0;
   auto beginWork = [&]() {
 #ifdef SIMULATOR
     const auto total = Storage.totalBytes();
@@ -131,8 +142,24 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
   };
   const auto prepare = [&](const std::string& bookPath) {
     const auto start = [](void* context) { return (*static_cast<decltype(beginWork)*>(context))(); };
-    const bool ok = EpubReaderActivity::prepareBookWhileCharging(bookPath, renderer, options, start, &beginWork);
-    if (!ok && !cancel.load()) LOG_DBG("CHG", "Skipped incomplete preparation: %s", bookPath.c_str());
+    int built = -1;
+    bool ok = EpubReaderActivity::prepareBookWhileCharging(bookPath, renderer, options, start, &beginWork, &built);
+    // What an open book has loaded, its own fonts above all, can take the internal
+    // heap below the chapter limit part-way through. Closing the book gives that
+    // back, so reopen it and carry on. Each pass must end further into the book
+    // than the one before: a chapter that is built again every time is not progress.
+    for (int furthest = -1; !ok && built > furthest && !stopScan && !cancel.load();) {
+      furthest = built;
+      LOG_INF("CHG", "Reopening %s after chapter %d", bookPath.c_str(), built);
+      ok = EpubReaderActivity::prepareBookWhileCharging(bookPath, renderer, options, start, &beginWork, &built);
+    }
+    if (!ok && !cancel.load()) {
+      // Each refusal is logged where it happens. This line marks the book as left
+      // unfinished, with the memory that is free again once the book is closed.
+      ++skipped;
+      const auto heap = MemoryBudget::snapshot();
+      LOG_INF("CHG", "Skipped %s: internal free=%u max=%u", bookPath.c_str(), heap.freeHeap, heap.maxAllocHeap);
+    }
 #ifndef SIMULATOR
     stopScan = stopScan || Storage.optionalWritesFailed();
 #endif
@@ -195,6 +222,7 @@ void ChargingBookPreparation::scan(GfxRenderer& renderer, SleepActivity* sleep) 
     }
   }
   renderer.setOrientation(orientation);
+  if (skipped) LOG_INF("CHG", "Books left unfinished in this scan: %u", skipped);
   if (!snapshotSaved) return;
   if (frame) {
     memcpy(renderer.getFrameBuffer(), frame.get(), renderer.getBufferSize());
@@ -232,8 +260,28 @@ bool ChargingBookPreparation::finishWake() {
 }
 
 void ChargingBookPreparation::wait() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // The Plus learns about its cable from the charger over a shared bus, not from
+  // a pin. The cable has to stay out this long before the scan is given up.
+  constexpr int32_t UNPLUG_CONFIRM_MS = 1500;
+#else
+  constexpr int32_t UNPLUG_CONFIRM_MS = 0;
+#endif
+  bool unplugged = false;
+  uint32_t unpluggedAt = 0;
   do {
-    if (pollWake() || !pluggedIn()) cancel.store(true);
+    const bool wake = pollWake();
+    if (pluggedIn()) {
+      unplugged = false;
+    } else if (!unplugged) {
+      unplugged = true;
+      unpluggedAt = millis();
+    }
+    const bool cableOut = unplugged && static_cast<int32_t>(millis() - unpluggedAt) >= UNPLUG_CONFIRM_MS;
+    if ((wake || cableOut) && !cancel.exchange(true) && !done.load()) {
+      // A cancelled scan ends like a finished one. This line tells them apart.
+      LOG_INF("CHG", "Scan cancelled: %s", wake ? "power key" : "cable out");
+    }
     delay(10);
   } while (!done.load());
 }

@@ -1,0 +1,348 @@
+# Font families offered by Download Fonts on readers with scalable fonts, beyond
+# the list CrossInk itself offers (lib/EpdFont/scripts/sd-fonts.yaml).
+# scripts/build_ttf_font_catalog.py reads both files; the families here come
+# after CrossInk's in the catalog.
+#
+# Every family here is a set of static .ttf faces that somebody else publishes
+# and that is copied byte for byte, so nothing here is a Modified Version of
+# ours and each family keeps the name its publisher gave it.
+#
+# Fields:
+#   name:        the family's own name (name ID 1 of its faces); also the folder
+#                it is installed in and the name the reader shows
+#   description: shown in the download list
+#   languages:   scripts the regular face covers
+#   stem:        URL of the faces without "-Regular.ttf" and so on. {key} is
+#                replaced by the entry of that name under "sources". A member
+#                of a zip file is written <zip URL>!<member>.
+#   styles:      the styles the family has, of regular, bold, italic, bolditalic
+#   license:     where the license text comes from, one or more of
+#                  a URL (may use {key}); the file goes to licenses/<name>/
+#                  embedded: name ID 13 of the regular face, written to
+#                  LICENSE.txt, for a family whose license is published nowhere else
+#   note:        first line of the family's SOURCES.txt: what the family is
+#
+# Before adding a family, read its license and check the name it is published
+# under against the Reserved Font Names of the font it was made from (in the
+# original's OFL.txt as well as in the face's own copyright and license
+# fields: they can disagree). The OFL does not let a Modified Version carry a
+# Reserved Font Name, and SIL's FAQ counts a single word of one.
+#
+# Left out of nicoverbruggen/ebook-fonts for that reason (checked 2026-12-13):
+#   NV Charis, NV Charis Literacy, NV Charis Old Style
+#                     Charis reserves "Charis"
+#   NV Gentium        Gentium reserves "Gentium"
+#   NV Erewhon        Erewhon reserves "Erewhon"
+#   NV Cardo          Cardo reserves "Cardo"
+#   NV Bitter         Bitter reserves "Bitter Pro"
+#   NV Ancizar Sans, NV Ancizar Serif
+#                     UNAL Ancizar reserves "UNAL Ancizar"
+# and for their license:
+#   NV Adelph         Adelphe is under Bye Bye Binary's CUTE, not the OFL: it
+#                     asks for the complete package at every redistribution
+#                     and for a donation by a scale of means
+#   NV Legible Next   the faces carry the Braille Institute's own terms
+#                     ("without derivatives or alteration"), not the OFL of
+#                     the Google Fonts build
+
+sources:
+  ebook-fonts: "https://raw.githubusercontent.com/nicoverbruggen/ebook-fonts/f875aca16d3e871a01af52c854b67bc7f7abce9d/fonts"
+  amaron-release: "https://github.com/nicoverbruggen/amaron/releases/download/v0.26"
+  amaron-repo: "https://raw.githubusercontent.com/nicoverbruggen/amaron/c822c5c2877f822d99f46348b0aff8183f787b6e"
+  github: "https://raw.githubusercontent.com"
+  ctan: "https://mirrors.ctan.org/fonts"
+
+families:
+  # ── Nico Verbruggen's own families ─────────────────────────────────────
+
+  - name: Libron
+    description: "Newsreader-based serif refined for e-ink"
+    languages: "Latin"
+    stem: "{ebook-fonts}/core/Libron"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/nicoverbruggen/libron/main/LICENSE"]
+    note: "Libron by Nico Verbruggen, made from Newsreader by way of Readerly (https://github.com/nicoverbruggen/libron), as published in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: Amaron
+    description: "Wider Bitter with more room between letters"
+    languages: "Latin, Cyrillic"
+    stem: "{amaron-release}/Amaron.zip!Amaron"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{amaron-repo}/LICENSE"]
+    note: "Amaron by Nico Verbruggen, made from Bitter (https://github.com/nicoverbruggen/amaron), release v0.26."
+
+  - name: Amaron Text
+    description: "Amaron with Bitter's lighter regular and italic"
+    languages: "Latin, Cyrillic"
+    stem: "{amaron-release}/Amaron_Text.zip!AmaronText"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{amaron-repo}/LICENSE"]
+    note: "Amaron Text by Nico Verbruggen, made from Bitter (https://github.com/nicoverbruggen/amaron), release v0.26."
+
+  - name: Sourcerer
+    description: "Heavier Source Serif 4 for e-ink"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/core/Sourcerer"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/nicoverbruggen/sourcerer/main/LICENSE"]
+    note: "Sourcerer by Nico Verbruggen, made from Source Serif 4 (https://github.com/nicoverbruggen/sourcerer), as published in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: Cartisse
+    description: "Charter tuned for e-readers"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/core/Cartisse"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/nicoverbruggen/cartisse/main/LICENSE"]
+    note: "Cartisse by Nico Verbruggen, made from XCharter, an extension of Bitstream Charter (https://github.com/nicoverbruggen/cartisse), as published in https://github.com/nicoverbruggen/ebook-fonts. Under the Bitstream Charter license, not the OFL."
+
+  - name: Readerly
+    description: "Newsreader with Bookerly-like proportions"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/Readerly"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/nicoverbruggen/readerly/main/LICENSE"]
+    note: "Readerly by Nico Verbruggen, made from Newsreader (https://github.com/nicoverbruggen/readerly), as published in https://github.com/nicoverbruggen/ebook-fonts."
+
+  # ── nicoverbruggen/ebook-fonts: other fonts, adjusted for e-readers ────
+  # Each is that repository's modified version of the font named in its note
+  # (line height set to 120%, some enlarged or reweighted), under a new name.
+
+  - name: NV Garamond
+    description: "EB Garamond, drawn about 10% larger"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/core/NV_Garamond"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/octaviopardo/EBGaramond12/master/OFL.txt"]
+    note: "NV Garamond: EB Garamond (https://github.com/octaviopardo/EBGaramond12) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Palatium
+    description: "Domitian, a serif after Palatino"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/core/NV_Palatium"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{ctan}/domitian/COPYING"]
+    note: "NV Palatium: Domitian (https://github.com/dbenjaminmiller/domitian) as modified in https://github.com/nicoverbruggen/ebook-fonts. Domitian may be used under the OFL, the AGPL with a font exception or the LPPL."
+
+  - name: NV Jost
+    description: "Geometric sans-serif after Futura"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/core/NV_Jost"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/indestructible-type/Jost/master/OFL.txt"]
+    note: "NV Jost: Jost (https://github.com/indestructible-type/Jost) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Alegreya
+    description: "Alegreya, a calligraphic serif for literature"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Alegreya"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/huertatipografica/Alegreya/master/OFL.txt"]
+    note: "NV Alegreya: Alegreya (https://github.com/huertatipografica/Alegreya) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Alizar
+    description: "Crimson Pro, sized to match NV Scarlet"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Alizar"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/Fonthausen/CrimsonPro/master/OFL.txt"]
+    note: "NV Alizar: Crimson Pro (https://github.com/Fonthausen/CrimsonPro) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Andada
+    description: "Andada Pro, an organic slab serif"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Andada"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/huertatipografica/Andada-Pro/master/OFL.txt"]
+    note: "NV Andada: Andada Pro (https://github.com/huertatipografica/Andada-Pro) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Basker
+    description: "Baskervville at medium weight"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Basker"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/anrt-type/ANRT-Baskervville/master/OFL.txt"]
+    note: "NV Basker: Baskervville (https://github.com/anrt-type/ANRT-Baskervville) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Castoro
+    description: "Castoro, a sturdy book serif"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Castoro"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/TiroTypeworks/Castoro/master/OFL.txt"]
+    note: "NV Castoro: Castoro (https://github.com/TiroTypeworks/Castoro) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Clara
+    description: "Clara, a serif made for book text"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Clara"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{ctan}/clara/COPYING", "https://openfontlicense.org/documents/OFL.txt"]
+    note: "NV Clara: Clara by Séamas Ó Brógáin (https://ctan.org/pkg/clara) as modified in https://github.com/nicoverbruggen/ebook-fonts. Clara may be used under the OFL or the GPL with a font exception. COPYING is Clara's copyright notice, which names the OFL; OFL.txt is the license as SIL publishes it, whose first lines are SIL's placeholders."
+
+  - name: NV Elstob
+    description: "Elstob, a medievalist's serif"
+    languages: "Latin, Greek"
+    stem: "{ebook-fonts}/extra/NV_Elstob"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/psb1558/Elstob-font/master/OFL.txt"]
+    note: "NV Elstob: Elstob (https://github.com/psb1558/Elstob-font) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Georsio
+    description: "Gelasio, with the metrics of Georgia"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Georsio"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/SorkinType/Gelasio/master/OFL.txt"]
+    note: "NV Georsio: Gelasio (https://github.com/SorkinType/Gelasio) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Halcyon
+    description: "Merriweather, drawn 8% smaller"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Halcyon"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/SorkinType/Merriweather/master/OFL.txt"]
+    note: "NV Halcyon: Merriweather (https://github.com/SorkinType/Merriweather) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Ibarra
+    description: "Ibarra Real Nova, an 18th-century Spanish serif"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Ibarra"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/googlefonts/ibarrareal/master/OFL.txt"]
+    note: "NV Ibarra: Ibarra Real Nova (https://github.com/googlefonts/ibarrareal) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Junius
+    description: "Junicode 2, a serif for medieval texts"
+    languages: "Latin, Greek"
+    stem: "{ebook-fonts}/extra/NV_Junius"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/psb1558/Junicode-font/master/OFL.txt"]
+    note: "NV Junius: Junicode 2 (https://github.com/psb1558/Junicode-font) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Kierkegaard
+    description: "Kierkegaard Text, drawn 9% larger"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Kierkegaard"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/jrgdrs/Kierkegaard/main/OFL.txt"]
+    note: "NV Kierkegaard: Kierkegaard Text (https://github.com/jrgdrs/Kierkegaard) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Libertinus
+    description: "Libertinus Serif, drawn 11% larger"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Libertinus"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/alerque/libertinus/master/OFL.txt"]
+    note: "NV Libertinus: Libertinus Serif (https://github.com/alerque/libertinus) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Literata
+    description: "Literata with tighter line spacing"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Literata"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/googlefonts/literata/main/OFL.txt"]
+    note: "NV Literata: Literata (https://github.com/googlefonts/literata) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Membo
+    description: "fbb, a serif after Bembo"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Membo"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{ctan}/fbb/doc/OFL.txt"]
+    note: "NV Membo: fbb (https://ctan.org/pkg/fbb), itself made from Cardo, as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Newsreader
+    description: "Newsreader, 14 pt optical size"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Newsreader"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/productiontype/Newsreader/master/OFL.txt"]
+    note: "NV Newsreader: Newsreader (https://github.com/productiontype/Newsreader) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV NinePoint
+    description: "Newsreader, 9 pt optical size"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_NinePoint"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/productiontype/Newsreader/master/OFL.txt"]
+    note: "NV NinePoint: Newsreader (https://github.com/productiontype/Newsreader) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Publica
+    description: "PT Serif with tighter line spacing"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Publica"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/google/fonts/main/ofl/ptserif/OFL.txt"]
+    note: "NV Publica: PT Serif by ParaType as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Publica Wide
+    description: "PT Serif Caption, wider; no bold"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Publica_Wide"
+    styles: [regular, italic]
+    license: ["{github}/google/fonts/main/ofl/ptserifcaption/OFL.txt"]
+    note: "NV Publica Wide: PT Serif Caption by ParaType as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Sable
+    description: "Lora with tighter line spacing"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Sable"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/cyrealtype/Lora-Cyrillic/master/OFL.txt"]
+    note: "NV Sable: Lora (https://github.com/cyrealtype/Lora-Cyrillic) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Scarlet
+    description: "Cochineal, a serif close to Minion"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Scarlet"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{ctan}/cochineal/doc/OFL.txt"]
+    note: "NV Scarlet: Cochineal (https://ctan.org/pkg/cochineal), itself made from Crimson, as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Tabula
+    description: "IBM Plex Serif with tighter line spacing"
+    languages: "Latin, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Tabula"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/IBM/plex/master/LICENSE.txt"]
+    note: "NV Tabula: IBM Plex Serif (https://github.com/IBM/plex) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Technical
+    description: "STIX Two Text, for technical reading"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Technical"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/stipub/stixfonts/master/OFL.txt"]
+    note: "NV Technical: STIX Two Text (https://github.com/stipub/stixfonts) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Yrsa
+    description: "Yrsa, drawn 15% larger"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Yrsa"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/rosettatype/yrsa-rasa/master/OFL.txt"]
+    note: "NV Yrsa: Yrsa (https://github.com/rosettatype/yrsa-rasa) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Zilla Slab
+    description: "Zilla Slab, drawn 10% larger"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Zilla_Slab"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/mozilla/zilla-slab/master/LICENSE"]
+    note: "NV Zilla Slab: Zilla Slab (https://github.com/mozilla/zilla-slab) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Lodestar
+    description: "Cooper Hewitt sans-serif at medium weight"
+    languages: "Latin"
+    stem: "{ebook-fonts}/extra/NV_Lodestar"
+    styles: [regular, bold, italic, bolditalic]
+    license: ["{github}/cooperhewitt/cooperhewitt-typeface/master/files/-CooperHewitt-OFL-201406.txt"]
+    note: "NV Lodestar: Cooper Hewitt (https://github.com/cooperhewitt/cooperhewitt-typeface) as modified in https://github.com/nicoverbruggen/ebook-fonts."
+
+  - name: NV Disleksio
+    description: "OpenDyslexic variant for dyslexic readers"
+    languages: "Latin, Greek, Cyrillic"
+    stem: "{ebook-fonts}/extra/NV_Disleksio"
+    styles: [regular, bold, italic, bolditalic]
+    license: [embedded]
+    note: "NV Disleksio: OpenDyslexic (https://opendyslexic.org) as modified by Nico Verbruggen, as published in https://github.com/nicoverbruggen/ebook-fonts."

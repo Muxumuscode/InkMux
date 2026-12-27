@@ -1,0 +1,21 @@
+# Metalio E-Ink 4 Plus, 16 MB flash. The same table as CrossPoint Reader's
+# build for this board: the two firmware slots take the space that a 512 KB
+# spiffs leaves free.
+#
+# CrossInk keeps downloaded interface languages and hyphenation packs in
+# spiffs. With less than 0x360000 bytes there, a reader with PSRAM keeps them
+# in /.crosspoint/asset-cache.bin on the SD card instead (AssetCacheStorage),
+# with the same capacity as before. spiffs still ends at 0xFF0000, so the two
+# language slots in its last 128 KB are where partitions.csv has them and an
+# installed language is found after the change. Hyphenation packs are not:
+# they are downloaded again.
+#
+# An update over Wi-Fi or from the SD card writes a firmware slot only, so a
+# reader moves to this table with one flash over USB of the full image.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x7B0000,
+app1,     app,  ota_1,   0x7C0000, 0x7B0000,
+spiffs,   data, spiffs,  0xF70000, 0x80000,
+coredump, data, coredump,0xFF0000, 0x10000,

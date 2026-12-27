@@ -4,7 +4,14 @@
 #include <cstdint>
 
 // Whole-point sizes supported by the scalable reader font path.
+// The Metalio E-Ink 4 Plus's denser panel draws a point smaller, so it goes on
+// to 33 (22 at its 1.5 UI scale).
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+inline constexpr uint8_t SCALABLE_READER_FONT_SIZES[] = {8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+                                                         21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33};
+#else
 inline constexpr uint8_t SCALABLE_READER_FONT_SIZES[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22};
+#endif
 #if CROSSINK_SCALABLE_FONTS
 inline constexpr auto& BUILTIN_READER_FONT_SIZES = SCALABLE_READER_FONT_SIZES;
 #else

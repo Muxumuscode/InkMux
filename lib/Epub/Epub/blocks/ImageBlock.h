@@ -22,6 +22,11 @@ class ImageBlock final : public Block {
   void renderPlaceholder(GfxRenderer& renderer, int x, int y, bool foregroundBlack) const;
   static void clearSessionRenderFailures();
   static void releaseSessionPixelCache();
+  // The pixel cache holds panel pixels. The reader passes the renderer's UI
+  // scale (GfxRenderer::uiScale()) so that the cache checks made without a
+  // renderer (hasValidCache, prepareCache, needsDecode) expect the laid-out box
+  // at its panel size, as render() does. 1, the default, on unscaled boards.
+  static void setCachePixelScale(float scale);
 
   // The section builder only reads image headers. The reader supplies this
   // allocation-free callback pair to seed a bundled pixel cache or extract the

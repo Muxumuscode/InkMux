@@ -41,6 +41,9 @@ class UITheme {
   static bool hasCoverGridHome();
   static int getNumberOfItemsPerPage(const GfxRenderer& renderer, bool hasHeader, bool hasTabBar, bool hasButtonHints,
                                      bool hasSubtitle, int extraReservedHeight = 0);
+  // Thumbs are generated at physical pixels: a logical cover size times the
+  // board's UI scale. getCoverThumbPath() names the file by that size too.
+  static int coverThumbPixels(int coverSize);
   // Returns the cache path for a generated thumbnail using the default 3:5
   // (width:height) aspect derived from coverHeight. Returns an empty string
   // when coverHeight is invalid.
@@ -50,8 +53,10 @@ class UITheme {
   // - a concrete path with no placeholders, returned unchanged;
   // - a dimensions template containing one [WIDTH] and one [HEIGHT] placeholder;
   // - a legacy height-only template containing one [HEIGHT] placeholder.
-  // No scaling is done here. Returns an empty string for invalid dimensions or
-  // unsupported placeholder templates.
+  // width and height are the cover's logical size; the file is named by its
+  // pixel size, coverThumbPixels() of each (the same number on boards without
+  // a UI scale). No image is scaled here. Returns an empty string for invalid
+  // dimensions or unsupported placeholder templates.
   static std::string getCoverThumbPath(const std::string& coverBmpPath, int width, int height,
                                        bool allowLegacyFallback = true);
   static UIIcon getFileIcon(const std::string& filename);

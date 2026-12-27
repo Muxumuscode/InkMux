@@ -6,6 +6,7 @@
 #include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "RecentBooksStore.h"
 #include "activities/Activity.h"
 #include "activities/home/FinishedBookCache.h"
+#include "components/HomeCoverCache.h"
 #include "components/OptionPopup.h"
 #include "components/SwipeDeleteRow.h"
 #include "minimux/BookRatings.h"
@@ -81,6 +83,15 @@ class LibraryActivity final : public Activity {
   int16_t gridCoverHeight = 0;
   int gridProgressRow = -1;
   float gridProgress = -1.0f;
+  // Metalio E-Ink 4 Plus: the drawn covers of the grid page, kept so a
+  // selection move does not read nine thumbnails from the card again. A slot
+  // is good for the book whose cover path hashed to its key.
+  HomeCoverCache gridCoverCache;
+  std::array<uint32_t, HomeCoverCache::MAX_COVERS> gridCoverKeys{};
+  bool gridCoverCacheStarted = false;
+  // Metalio E-Ink 4 Plus: draw the next frame clean (every pixel), not as a
+  // changed-pixels update. Set on entry and when the grid shows another page.
+  bool cleanRefreshPending = false;
   bool uiReady = false;
   bool initialScanPending = false;
   bool confirmLongPressCaptured = false;

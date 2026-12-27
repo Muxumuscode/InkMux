@@ -1,5 +1,7 @@
 #include <AppVersion.h>
 
+#include "InkMuxBuild.h"
+
 // Only this translation unit receives the changing version and Git defines.
 #ifndef CROSSINK_VERSION
 #define CROSSINK_VERSION "dev"
@@ -22,10 +24,11 @@
 
 namespace AppVersion {
 const char* version() { return CROSSINK_VERSION; }
-// The T5 build is InkMux (or InkMux Prime, src/InkMuxBuild.h), versioned separately from CrossInk (2.1.0.N).
+// The T5 and Metalio 4 Plus builds are InkMux (or InkMux Prime, src/InkMuxBuild.h), versioned separately from
+// CrossInk (2.1.0.N).
 #if defined(INKMUX_PRIME) && INKMUX_PRIME
 const char* versionLabel() { return "InkMux Prime " CROSSINK_VERSION; }
-#elif defined(FREEINK_DEVICE_LILYGO) && FREEINK_DEVICE_LILYGO
+#elif INKMUX_DEVICE
 const char* versionLabel() { return "InkMux " CROSSINK_VERSION; }
 #else
 const char* versionLabel() { return "CrossInk " CROSSINK_VERSION; }

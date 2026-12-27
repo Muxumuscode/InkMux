@@ -15,6 +15,12 @@
 
 #include "BitmapHelpers.h"
 
+// HalDisplay.h defines this for the firmware; the simulator and the host tests
+// bring their own HalDisplay.h, which knows no gray UI.
+#ifndef CROSSPOINT_GRAY_UI
+#define CROSSPOINT_GRAY_UI 0
+#endif
+
 // ============================================================================
 // IMAGE PROCESSING OPTIONS - Toggle these to test different configurations
 // ============================================================================
@@ -209,6 +215,7 @@ struct BmpConvertCtx {
   int outWidth;
   int outHeight;
   bool oneBit;
+  bool eightBit;  // 8-bit grayscale rows, no dithering (the gray copy of a cover or thumbnail)
   int bytesPerRow;
   bool needsScaling;
   uint32_t scaleX_fp;  // source pixels per output pixel, 16.16 fixed-point
@@ -333,7 +340,7 @@ static bool shouldContainAdaptive(const int srcWidth, const int srcHeight, const
 static void writeOutputRow(BmpConvertCtx* ctx, const uint8_t* srcRow, int outY) {
   memset(ctx->bmpRow, 0, ctx->bytesPerRow);
 
-  if (USE_8BIT_OUTPUT && !ctx->oneBit) {
+  if (ctx->eightBit) {
     for (int x = 0; x < ctx->outWidth; x++) {
       ctx->bmpRow[x] = adjustPixel(srcRow[x]);
     }
@@ -441,7 +448,7 @@ static void finishSmoothUpscale(BmpConvertCtx* ctx) {
 static void flushScaledRow(BmpConvertCtx* ctx) {
   memset(ctx->bmpRow, 0, ctx->bytesPerRow);
 
-  if (USE_8BIT_OUTPUT && !ctx->oneBit) {
+  if (ctx->eightBit) {
     for (int x = 0; x < ctx->outWidth; x++) {
       const uint8_t gray = (ctx->rowCount[x] > 0) ? (ctx->rowAccum[x] / ctx->rowCount[x]) : 0;
       ctx->bmpRow[x] = adjustPixel(gray);
@@ -600,7 +607,8 @@ static bool isProgressiveJpeg(FsFile& file) {
 
 bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, int targetWidth, int targetHeight,
                       int effectiveSrcW, int effectiveSrcH, bool progressive, bool oneBit, bool crop,
-                      bool adaptiveContain, ImageToneProfile toneProfile, bool primary, MonoDither monoDither) {
+                      bool adaptiveContain, ImageToneProfile toneProfile, bool primary, MonoDither monoDither,
+                      bool gray8 = false) {
   // Calculate output dimensions. Crop mode behaves like CSS object-fit: cover:
   // scale to fill the requested box, then sample a centered source crop before dithering.
   const bool containInsteadOfCrop =
@@ -616,8 +624,9 @@ bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, in
                              (geometry.scaleX_fp < FP_ONE || geometry.scaleY_fp < FP_ONE);
 
   // Write BMP header with output dimensions
+  const bool eightBit = (USE_8BIT_OUTPUT || gray8) && !oneBit;
   int bytesPerRow;
-  if (USE_8BIT_OUTPUT && !oneBit) {
+  if (eightBit) {
     writeBmpHeader8bit(bmpOut, outWidth, outHeight);
     bytesPerRow = (outWidth + 3) / 4 * 4;
   } else if (oneBit) {
@@ -634,6 +643,7 @@ bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, in
   ctx.outWidth = outWidth;
   ctx.outHeight = outHeight;
   ctx.oneBit = oneBit;
+  ctx.eightBit = eightBit;
   ctx.bytesPerRow = bytesPerRow;
   ctx.needsScaling = needsScaling;
   ctx.scaleX_fp = geometry.scaleX_fp;
@@ -705,7 +715,7 @@ bool initializeOutput(BmpConvertCtx& ctx, Arena& scratchArena, Print& bmpOut, in
       LOG_ERR("JPG", "OOM: Atkinson1BitDitherer");
       return false;
     }
-  } else if (!USE_8BIT_OUTPUT) {
+  } else if (!eightBit) {
     if (USE_ATKINSON) {
       ctx.atkinsonDitherer = makeUniqueNoThrow<AtkinsonDitherer>(outWidth, toneProfile);
       if (!ctx.atkinsonDitherer || !ctx.atkinsonDitherer->isValid()) {
@@ -738,7 +748,9 @@ bool finishOutput(BmpConvertCtx& ctx) {
 bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bmpOut, int targetWidth, int targetHeight,
                                                      bool oneBit, bool crop, bool adaptiveContain,
                                                      ImageToneProfile toneProfile, const JpegThumbnailTarget* second,
-                                                     MonoDither monoDither) {
+                                                     MonoDither monoDither, bool gray8Requested) {
+  // 8-bit output is used only for the gray copies stored after covers and thumbnails, on gray-UI builds.
+  const bool gray8 = CROSSPOINT_GRAY_UI && gray8Requested;
   if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
     LOG_ERR("JPG", "Not enough heap for JPEG decoder (%u free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
     return false;
@@ -783,7 +795,7 @@ bool JpegToBmpConverter::jpegFileToBmpStreamInternal(FsFile& jpegFile, Print& bm
   Arena scratch;
   BmpConvertCtx ctx{};
   if (!initializeOutput(ctx, scratch, bmpOut, targetWidth, targetHeight, effectiveSrcW, effectiveSrcH, progressive,
-                        oneBit, crop, adaptiveContain, toneProfile, true, monoDither))
+                        oneBit, crop, adaptiveContain, toneProfile, true, monoDither, gray8))
     return false;
 
   // Only paired thumbnails need the extra scaler and dither state. Keep it off the C3 stack.
@@ -842,4 +854,19 @@ bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(FsFile& jpegFile, Print
                                                          MonoDither monoDither) {
   return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
                                      ImageToneProfile::Legacy, nullptr, monoDither);
+}
+
+// The 8-bit grayscale twin of jpegFileToBmpStream: same size and crop
+bool JpegToBmpConverter::jpegFileToGray8BmpStream(FsFile& jpegFile, Print& bmpOut, bool crop) {
+  const int targetWidth = display.getDisplayHeight();
+  const int targetHeight = display.getDisplayWidth();
+  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetWidth, targetHeight, false, crop, false,
+                                     ImageToneProfile::Legacy, nullptr, MonoDither::Atkinson, true);
+}
+
+// Convert to an 8-bit grayscale BMP of the same size and crop as the 1-bit thumbnail
+bool JpegToBmpConverter::jpegFileToGray8BmpStreamWithSize(FsFile& jpegFile, Print& bmpOut, int targetMaxWidth,
+                                                          int targetMaxHeight, bool adaptiveContain) {
+  return jpegFileToBmpStreamInternal(jpegFile, bmpOut, targetMaxWidth, targetMaxHeight, false, true, adaptiveContain,
+                                     ImageToneProfile::Legacy, nullptr, MonoDither::Atkinson, true);
 }

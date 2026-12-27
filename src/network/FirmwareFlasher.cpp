@@ -1,11 +1,18 @@
 #include "FirmwareFlasher.h"
 
 #include <Arduino.h>
+#include <HalSpiBus.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#if __has_include(<mbedtls/sha256.h>)
 #include <mbedtls/sha256.h>
+#else
+// mbedTLS 4 (ESP-IDF 6) moved the one-shot SHA-256 API behind this opt-in.
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#include <mbedtls/private/sha256.h>
+#endif
 #include <sdkconfig.h>
 #include <spi_flash_mmap.h>
 
@@ -370,16 +377,28 @@ Result writeImageToPartition(HalFile& file, const ValidatedImage& image, const e
   // Keep the running image selected until the entire inactive image matches.
   Sha256 readback;
   if (!readback.begin()) return Result::BAD_SHA;
+  LOG_INF("FLASH", "Readback starts");
   for (size_t offset = 0; offset < firmwareSize;) {
-    const size_t count = std::min(CHUNK, firmwareSize - offset);
-    if (esp_partition_read(dest, offset, buffer.get(), count) != ESP_OK) {
-      LOG_ERR("FLASH", "Flash readback failed at %u", static_cast<unsigned>(offset));
-      return Result::READ_FAIL;
+    {
+      // A flash read holds off the interrupt that feeds rows to a parallel panel,
+      // and a frame drawn meanwhile ends short of rows. The write loop above takes
+      // turns with the screen through its SD reads; this loop reads no file, so it
+      // takes the bus lock itself, one block at a time. The lock is given back
+      // before the delay, so a waiting frame is drawn in full before the next block.
+      HalSpiBus::Lock screenTurn;
+      do {
+        const size_t count = std::min(CHUNK, firmwareSize - offset);
+        if (esp_partition_read(dest, offset, buffer.get(), count) != ESP_OK) {
+          LOG_ERR("FLASH", "Flash readback failed at %u", static_cast<unsigned>(offset));
+          return Result::READ_FAIL;
+        }
+        if (!readback.add(buffer.get(), count)) return Result::BAD_SHA;
+        offset += count;
+      } while (offset < firmwareSize && offset % BLK != 0);
     }
-    if (!readback.add(buffer.get(), count)) return Result::BAD_SHA;
-    offset += count;
-    if (offset % BLK == 0) delay(1);
+    delay(1);
   }
+  LOG_INF("FLASH", "Readback ends");
   uint8_t digest[SHA_TRAILER];
   if (!readback.finish(digest) || std::memcmp(digest, image.sha256, sizeof(digest)) != 0) {
     LOG_ERR("FLASH", "Flash readback did not match the validated image; boot selection unchanged");

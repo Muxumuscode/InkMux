@@ -75,6 +75,7 @@ struct Popup {
   }
 };
 namespace ReaderUtils { int readerBackgroundColor() { return 0xff; } }
+namespace xray { void clearActiveBook() {} }
 constexpr int STR_PAGE_LOAD_ERROR = 1, STR_MEMORY_ERROR = 2;
 int tr(int x) { return x; }
 struct Ui {
@@ -171,6 +172,7 @@ struct EpubReaderActivity : Activity {
   void resumeReadingPaceTimer(const char*) {}
   void clearPendingManualPageTurns() {}
   void startClipSelection(const DictionaryClippingRequest*) {}
+  void beginXRayLookups() {}
   static std::unique_ptr<Page> reloadDictionaryLookupPageCallback(void*, int) { return {}; }
   template<typename Callback>
   void startActivityForResult(std::unique_ptr<DictionaryWordSelectActivity> child, Callback) {

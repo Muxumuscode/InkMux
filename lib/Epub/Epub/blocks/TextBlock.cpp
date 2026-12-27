@@ -319,18 +319,27 @@ int TextBlock::wordFontId(const GfxRenderer& renderer, int fontId, uint16_t i) c
   return renderer.resolveBookFont(resolvedFontId(renderer, fontId), wordFamilies ? wordFamilies[i] : 0,
                                   wordFontSize(i));
 }
+// A superscript or subscript is drawn at half the size of its font, raised or
+// lowered by at most two fifths of the row's ascender (baselineOffset), so its
+// letters stay well inside three quarters of its font's ascender and line
+// height. Its font may be up to a quarter larger than the row's
+// (ChapterHtmlSlimParser's wordInlineFontSize); counted in full it would make
+// every row with a footnote mark taller than its neighbours.
+static int rowExtent(const int fontExtent, const EpdFontFamily::Style style) {
+  return (style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) ? fontExtent * 3 / 4 : fontExtent;
+}
 int TextBlock::maxAscender(const GfxRenderer& renderer, int fontId) const {
   int height = renderer.getFontAscenderSize(resolvedFontId(renderer, fontId));
   if (wordSizesPresent || wordFamilies)
     for (uint16_t i = 0; i < numWords; ++i)
-      height = std::max(height, renderer.getFontAscenderSize(wordFontId(renderer, fontId, i)));
+      height = std::max(height, rowExtent(renderer.getFontAscenderSize(wordFontId(renderer, fontId, i)), wordStyle(i)));
   return height;
 }
 int TextBlock::maxLineHeight(const GfxRenderer& renderer, int fontId) const {
   int height = renderer.getLineHeight(resolvedFontId(renderer, fontId));
   if (wordSizesPresent || wordFamilies)
     for (uint16_t i = 0; i < numWords; ++i)
-      height = std::max(height, renderer.getLineHeight(wordFontId(renderer, fontId, i)));
+      height = std::max(height, rowExtent(renderer.getLineHeight(wordFontId(renderer, fontId, i)), wordStyle(i)));
   return height;
 }
 
@@ -342,10 +351,13 @@ int TextBlock::wordYOffset(const GfxRenderer& renderer, int fontId, uint16_t i) 
 
 int TextBlock::baselineOffset(int baseline, int ascender, EpdFontFamily::Style style) const {
   int offset = baseline - ascender + getRubyShift(baseline);
+  // Raised and lowered by the row's measure when the word's own font is the
+  // larger one, so a mark in a larger face stays inside the row.
+  const int reference = std::min(ascender, baseline);
   if (style & EpdFontFamily::SUP)
-    offset -= ascender * 2 / 5;
+    offset -= reference * 2 / 5;
   else if (style & EpdFontFamily::SUB)
-    offset += ascender / 4;
+    offset += reference / 4;
   return offset;
 }
 

@@ -16,7 +16,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
 namespace {
 Rect disconnectButton(const GfxRenderer& renderer, const bool confirmButton) {
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
@@ -62,7 +62,7 @@ void UsbDriveActivity::onEnter() {
   Activity::onEnter();
   state = State::Unsupported;
   preparing = true;
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
   confirmManualDisconnect = false;
   manualDisconnectPending = false;
   manualDisconnectDraining = false;
@@ -160,7 +160,7 @@ void UsbDriveActivity::loop() {
     return;
   }
 
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
   if (manualDisconnectPending) {
     if (state == State::Ejected || state == State::Disconnected) {
       manualDisconnectPending = false;
@@ -233,7 +233,7 @@ void UsbDriveActivity::loop() {
   }
 }
 
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
 void UsbDriveActivity::attemptManualDisconnect() {
   // MSC mount and suspend indicate protocol state, not EEGO VBUS. Only an
   // explicit request may close admission when there is no observed eject.
@@ -262,10 +262,20 @@ void UsbDriveActivity::render(RenderLock&&) {
     CompactHeader::drawTitle(renderer, title);
   }
 
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
+  const auto manualDisconnectRefresh = [this] {
+    auto mode = screenTransitionRefresh.modeFor(0);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // As for the connected message below: these screens replace one message
+    // with another in the same place, and a fast refresh leaves the old
+    // anti-aliased text half drawn under it on this panel.
+    if (BoardConfig::isMetalioEInk4Plus()) mode = HalDisplay::FULL_REFRESH;
+#endif
+    return mode;
+  };
   if (manualDisconnectPending || manualDisconnectDraining) {
     renderMessage(manualDisconnectDraining ? tr(STR_USB_DRIVE_DISCONNECT) : tr(STR_USB_DRIVE_ERROR));
-    renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+    renderer.displayBuffer(manualDisconnectRefresh());
     return;
   }
   if (canRequestManualDisconnect()) {
@@ -282,7 +292,7 @@ void UsbDriveActivity::render(RenderLock&&) {
           mappedInput.mapLabels(confirmManualDisconnect ? tr(STR_CANCEL) : "", tr(STR_USB_DRIVE_DISCONNECT), "", "");
       GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     }
-    renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+    renderer.displayBuffer(manualDisconnectRefresh());
     return;
   }
 #endif
@@ -313,7 +323,16 @@ void UsbDriveActivity::render(RenderLock&&) {
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
-  renderer.displayBuffer(screenTransitionRefresh.modeFor(0));
+  auto refreshMode = screenTransitionRefresh.modeFor(0);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The connected message replaces the waiting one in the same place, and a fast refresh left the
+  // old anti-aliased text half drawn under it (Metalio Plus): that one change gets a full refresh.
+  // A half refresh did not finish while the host held the drive.
+  const bool connected = !preparing && !startFailed && !forcedDisconnectRequested &&
+                         (state == State::Connected || state == State::Accessed);
+  if (BoardConfig::isMetalioEInk4Plus() && connected) refreshMode = HalDisplay::FULL_REFRESH;
+#endif
+  renderer.displayBuffer(refreshMode);
 }
 
 void UsbDriveActivity::renderMessage(const char* message, const char* detail) const {
@@ -342,7 +361,7 @@ void UsbDriveActivity::restartToHome() {
   if (!Storage.endUsbDrive()) {
     LOG_ERR("USB", "USB Drive flush failed; retaining storage for retry");
     restartRequested = false;
-#if FREEINK_DEVICE_EEGO_A4 && !defined(SIMULATOR)
+#if CROSSINK_USB_DRIVE_MANUAL_DISCONNECT
     manualDisconnectDraining = false;
 #endif
     forcedDisconnectRequestedAt = millis();

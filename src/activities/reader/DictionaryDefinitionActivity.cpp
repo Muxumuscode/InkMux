@@ -33,6 +33,7 @@
 #include "util/IpaUtils.h"
 #include "util/LookupHistory.h"
 #include "util/TextPool.h"
+#include "xray/XRayBook.h"
 
 namespace {
 Rect dictionaryHeaderRect(const GfxRenderer& renderer, const int contentX, const int gutterWidth,
@@ -47,7 +48,6 @@ static constexpr char kBullet[] = "- ";
 static constexpr const char kEtymologyTreeMarker[] = "Etymology tree";
 static constexpr int kDictionarySwitchTouchHeight = 56;
 #if CROSSINK_APP_CAP_TOUCH
-static constexpr unsigned long kTouchDefinitionLookupHoldMs = 1000;
 static constexpr int kDictionaryCloseTouchSize = 48;
 #endif
 
@@ -1121,8 +1121,12 @@ void DictionaryDefinitionActivity::openDictionarySwitch(const std::string& displ
     Dictionary::setLookupDictPathOverride(selection->path.c_str());
     dictionaryName_ = dictionaryNameFromPath(selection->path);
     dictionarySwitchLookupInProgress = true;
-    controller.startLookup(headword, false, false);
+    controller.startLookup(dictionarySwitchWord(), false, false);
   });
+}
+
+const std::string& DictionaryDefinitionActivity::dictionarySwitchWord() const {
+  return xray::isCardPath(foundLocation.folderPath) && !lookupQuery_.empty() ? lookupQuery_ : headword;
 }
 
 // ---------------------------------------------------------------------------
@@ -1180,7 +1184,8 @@ bool DictionaryDefinitionActivity::handleTouchDictionaryLookup() {
     touchDictionaryLookupHandled_ = false;
     return false;
   }
-  if (touchDictionaryLookupHandled_ || heldMs < kTouchDefinitionLookupHoldMs) {
+  // The same hold as on a book page (Controls > Taps & Gestures > Long-press Time).
+  if (touchDictionaryLookupHandled_ || heldMs < SETTINGS.getWordHoldMs()) {
     return false;
   }
   touchDictionaryLookupHandled_ = true;
@@ -1287,6 +1292,7 @@ void DictionaryDefinitionActivity::loop() {
           dictionarySwitchLookupInProgress = false;
           headword = controller.getFoundWord();
           foundLocation = controller.getFoundLocation();
+          lookupQuery_ = controller.getLookupWord();
           wrapText();  // resets currentPage to 0 and loads page 0
           if (wasBackNav) {
             chain_.pop();

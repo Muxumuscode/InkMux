@@ -165,6 +165,10 @@ class DictionaryLookupController {
   bool fullScreenChildWasShown_ = false;
   bool allowCreateClipping_ = false;
   bool shouldOfferAltForms_ = true;
+  // The "looking up" popup is already on screen for this lookup.
+  bool lookupToastShown_ = false;
+  // The pending result is an X-Ray card, whose file is already written.
+  bool xrayAnswered_ = false;
   std::string preparedQuickIndexPath;
 
   std::string lookupWord;
@@ -185,6 +189,10 @@ class DictionaryLookupController {
   std::atomic<bool> lookupReadError = false;
 
   void runLookup();
+  // Asks the open book's X-Ray sidecar before any dictionary. True when it answered:
+  // foundLocation then names the card and the lookup is complete.
+  bool lookUpXRay();
+  static void xraySlowWorkCallback(void* ctx);
   void handleLookupFailed();
   void showReadError();
   void showMemoryErrorAndReset();

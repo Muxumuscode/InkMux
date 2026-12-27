@@ -112,6 +112,44 @@ void FontInstaller::buildFontPath(const char* family, const char* filename, char
   snprintf(outBuf, outBufSize, "%s/%s/%s", root, family, filename);
 }
 
+bool FontInstaller::removeBitmapFiles(const char* familyName) {
+  if (!isValidFamilyName(familyName)) return false;
+  static constexpr char kExt[] = ".cpfont";
+  static constexpr size_t kExtLen = sizeof(kExt) - 1;
+  const char* roots[] = {SdCardFontRegistry::FONTS_DIR_HIDDEN, SdCardFontRegistry::FONTS_DIR_VISIBLE};
+  for (const char* root : roots) {
+    char dirPath[192];
+    snprintf(dirPath, sizeof(dirPath), "%s/%s", root, familyName);
+    HalFile dir = Storage.open(dirPath);
+    if (!dir) continue;
+    if (!dir.isDirectory()) {
+      dir.close();
+      continue;
+    }
+    char name[128];
+    bool ok = true;
+    while (true) {
+      HalFile entry = dir.openNextFile();
+      if (!entry) break;
+      const bool directory = entry.isDirectory();
+      entry.getName(name, sizeof(name));
+      entry.close();
+      const size_t length = strlen(name);
+      if (directory || length <= kExtLen || strcasecmp(name + length - kExtLen, kExt) != 0) continue;
+      const std::string full = std::string(dirPath) + "/" + name;
+      if (!Storage.remove(full.c_str())) {
+        LOG_ERR("FONT", "Cannot remove replaced font pack: %s", full.c_str());
+        ok = false;
+      }
+    }
+    ok = ok && !FsHelpers::directoryIterationFailed(dir);
+    dir.close();
+    if (!ok) return false;
+    sdFontSystem.markRegistryDirty();
+  }
+  return true;
+}
+
 FontInstaller::Error FontInstaller::deleteFamily(const char* familyName) {
   if (!isValidFamilyName(familyName)) return Error::INVALID_FAMILY_NAME;
   sdFontSystem.markRegistryDirty();

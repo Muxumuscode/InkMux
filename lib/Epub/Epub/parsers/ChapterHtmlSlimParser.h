@@ -221,6 +221,12 @@ class ChapterHtmlSlimParser {
   bool effectivePreserveWhitespace = false;
   bool afterPreservedBreak = false;
   uint8_t effectiveInlineFontSize = 0;
+  // The inline size in force around the outermost superscript or subscript
+  // element (0: the block's own size). See wordInlineFontSize().
+  uint8_t effectiveSupSubBaseFontSize = 0;
+  // The size a word is laid out and drawn with: effectiveInlineFontSize,
+  // except for superscripts and subscripts on fonts that come in any size.
+  uint8_t wordInlineFontSize() const;
   void applyInlineFontSize(StyleStackEntry& entry, const CssStyle& css, const char* tag);
 
   struct BoxScope {

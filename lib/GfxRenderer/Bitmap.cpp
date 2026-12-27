@@ -89,14 +89,14 @@ const char* Bitmap::errorToString(BmpReaderError err) {
 
 BmpReaderError Bitmap::parseHeaders() {
   if (!file) return BmpReaderError::FileInvalid;
-  if (!file.seek(0)) return BmpReaderError::SeekStartFailed;
+  if (!file.seek(baseOffset)) return BmpReaderError::SeekStartFailed;
 
   // --- BMP FILE HEADER ---
   const uint16_t bfType = readLE16(file);
   if (bfType != 0x4D42) return BmpReaderError::NotBMP;
 
   file.seekCur(8);
-  bfOffBits = readLE32(file);
+  bfOffBits = readLE32(file) + baseOffset;  // absolute, so every later seek lands in this bitmap
 
   // --- DIB HEADER ---
   const uint32_t biSize = readLE32(file);
@@ -141,14 +141,14 @@ BmpReaderError Bitmap::parseHeaders() {
 
   for (int i = 0; i < 256; i++) paletteLum[i] = static_cast<uint8_t>(i);
   if (colorsUsed > 0) {
-    const uint64_t paletteEnd = 14ULL + biSize + 4ULL * colorsUsed;
+    const uint64_t paletteEnd = baseOffset + 14ULL + biSize + 4ULL * colorsUsed;
     if (paletteEnd > bfOffBits) {
       LOG_ERR("BMP", "Palette overlaps pixel data");
       return BmpReaderError::FileInvalid;
     }
     // The palette follows the full DIB header. V4/V5 headers (108/124 bytes, as
     // written by GIMP and ImageMagick) are longer than the 40 bytes parsed above.
-    if (!file.seek(14 + biSize)) {
+    if (!file.seek(baseOffset + 14 + biSize)) {
       return BmpReaderError::SeekPixelDataFailed;
     }
     for (uint32_t i = 0; i < colorsUsed; i++) {
@@ -408,3 +408,15 @@ BmpReaderError Bitmap::rewindToData() const {
 
   return BmpReaderError::Ok;
 }
+
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool Bitmap::lacksGrayCopy(const std::string& path) {
+  HalFile file;
+  if (!Storage.openFileForRead("BMP", path, file)) return false;
+  Bitmap bitmap(file);
+  const bool lacks = bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getBpp() <= 2 &&
+                     file.size() <= bitmap.dataEnd() && !Storage.exists((path + ".nogray").c_str());
+  file.close();
+  return lacks;
+}
+#endif

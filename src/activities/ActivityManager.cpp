@@ -27,6 +27,7 @@
 #include "CrossPointState.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
 #include "ReleaseNotes.h"
@@ -536,7 +537,14 @@ void ActivityManager::renderTaskLoop() {
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       BatteryDiagnosticLog::beginDisplayFrame();
 #endif
+#if CROSSPOINT_GRAY_UI
+      // Frames this render shows go out as 16-level images.
+      const bool grayFrame = currentActivity->wantsGrayFrame() && renderer.beginGrayFrame();
+#endif
       currentActivity->render(std::move(lock));
+#if CROSSPOINT_GRAY_UI
+      if (grayFrame) renderer.endGrayFrame();
+#endif
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       BatteryDiagnosticLog::finishDisplayFrame();
 #endif
@@ -682,6 +690,7 @@ void ActivityManager::processPendingActivities() {
         continue;
       }
 
+      mappedInput.discardBufferedTouch();
       const bool closedFrontlightPanel = currentActivity->name == "FrontlightPanel";
       ActivityResult pendingResult = std::move(currentActivity->result);
       if (afterReturnActivity && currentActivity.get() == afterReturnOwner) {
@@ -776,6 +785,7 @@ void ActivityManager::processPendingActivities() {
         if (currentActivity) cancelReaderPinch(*currentActivity);
         stackActivities.push_back(std::move(currentActivity));
       }
+      mappedInput.discardBufferedTouch();
       pendingAction = PendingAction::None;
       currentActivity = std::move(pendingActivity);
       enteringActivity = true;
@@ -990,6 +1000,7 @@ void ActivityManager::enterCurrentActivity() {
 }
 
 void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  HapticFeedback::onUiReaction();
   // Note: no lock here, this is usually called by loop() and we may run into deadlock
   if (currentActivity) {
     TouchRegistry::getInstance().clear();
@@ -1000,6 +1011,7 @@ void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
   } else {
     // No current activity, safe to launch immediately
     TouchRegistry::getInstance().clear();
+    mappedInput.discardBufferedTouch();
     {
       RenderLock lock;
       currentActivity = std::move(newActivity);
@@ -1242,7 +1254,12 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
 #if FREEINK_DEVICE_PICCO
   constexpr bool preserveSleepFrame = false;
 #else
-  const bool preserveSleepFrame = request.isCableBoot();
+  // After a restart made to prepare books the sleep screen is drawn again, with
+  // its Indexing label, once there is work to do. A screen that keeps the page
+  // the reader was on cannot be drawn from a fresh start, and stays as it is.
+  const bool keepsReaderPage =
+      SETTINGS.usesQuickResumeSleep(request.allowsTimeoutQuickResume()) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
+  const bool preserveSleepFrame = request.isCableBoot() || (request.isPreparationRestart() && keepsReaderPage);
 #endif
   // Hold the visible page steady from the first sleep indication through reader saves.
   std::optional<RenderLock> lock(std::in_place);
@@ -1260,7 +1277,9 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
     LOG_ERR("ACT", "Could not allocate sleep activity; saving outgoing activities before sleep");
     if (!preserveSleepFrame) GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
   } else if (!preserveSleepFrame) {
-    if (earlyMoon) {
+    if (request.isPreparationRestart()) {
+      sleepActivity->skipSleepPopup();  // The sleep screen is up; nothing is entering sleep now.
+    } else if (earlyMoon) {
       sleepActivity->onEnter();
     } else {
       sleepActivity->showSleepPopup();
@@ -1318,9 +1337,12 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
     sleepScreen->setChargingPreparation(nullptr);
     sleepScreen->finishChargingScreen(preparation->showedIndicator());
   }
+  // After a preparation restart the screen is drawn again only to take the
+  // Indexing label off it.
+  const bool indicatorShown = preparation && preparation->showedIndicator();
   if (sleepScreen && !preserveSleepFrame && !earlyMoon && !renderBeforeExit &&
-      (!(requestedPreparation && requestedPreparation->pollWake()) ||
-       (preparation && preparation->showedIndicator()))) {
+      (!(requestedPreparation && requestedPreparation->pollWake()) || indicatorShown) &&
+      (!request.isPreparationRestart() || indicatorShown)) {
     sleepScreen->onEnter();
   }
   if (deliverAfterScreen) pluginJoinAttempted = pluginevents::deliverSleepEvents();
@@ -1339,7 +1361,17 @@ void ActivityManager::goToFullScreenMessage(StrId title, StrId message) {
   replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, title, message));
 }
 
-void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::RefreshMode initialRefreshMode) {
+void ActivityManager::goHome(HomeMenuItem initialMenuItem, HalDisplay::RefreshMode initialRefreshMode) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Home opens with a clean frame (every pixel), as the vendor firmware draws a
+  // screen change from greys. A changed-pixels-only update keeps traces of the
+  // screen before: a book page's anti-aliased greys and the fast page turns
+  // before them, or the grey covers and fills of the Library and other
+  // screens. Until the full grey UI this was done only when leaving a book.
+  if (BoardConfig::isMetalioEInk4Plus() && initialRefreshMode == HalDisplay::FAST_REFRESH) {
+    initialRefreshMode = HalDisplay::HALF_REFRESH;
+  }
+#endif
   std::string initialBookPath;
   if (returningHomeThroughSettings) {
     initialBookPath = std::move(preferredHomeBookPath);
@@ -1371,6 +1403,7 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, const HalDisplay::Ref
 void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
 
 void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
+  HapticFeedback::onUiReaction();
   if (pendingActivity) {
     // Should never happen in practice
     LOG_ERR("ACT", "pendingActivity while pushActivity is not expected");
@@ -1389,6 +1422,7 @@ void ActivityManager::replaceAfterReturn(std::unique_ptr<Activity>&& activity) {
 }
 
 void ActivityManager::popActivity() {
+  HapticFeedback::onUiReaction();
   if (pendingActivity) {
     // Should never happen in practice
     LOG_ERR("ACT", "pendingActivity while popActivity is not expected");
@@ -1616,6 +1650,7 @@ void ActivityManager::notifyRenderTask(const RenderWork work) {
 }
 
 void ActivityManager::requestUpdate(bool immediate) {
+  HapticFeedback::onUiReaction();
   if (immediate) {
     notifyRenderTask(FullRender);
   } else {
@@ -1625,6 +1660,7 @@ void ActivityManager::requestUpdate(bool immediate) {
   }
 }
 RequestUpdateResult ActivityManager::requestUpdateAndWait() {
+  HapticFeedback::onUiReaction();
   if (!renderTaskHandle) {
     return RequestUpdateResult::Rejected;
   }
@@ -1672,6 +1708,15 @@ RequestUpdateResult ActivityManager::requestUpdateAndWait() {
 RenderLock::RenderLock(const Mode mode) {
   isLocked = xSemaphoreTake(activityManager.renderingMutex, mode == Mode::Try ? 0 : portMAX_DELAY) == pdTRUE;
   assert(mode == Mode::Try || isLocked);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The Plus's panel stream underruns below 320 MHz (HalPowerManager::begin).
+  // The render task holds a power Lock for its frames; a blocking lock taken
+  // anywhere else may be a direct draw (popup, screenshot, Quick Lock badge,
+  // sleep screen), so leave the idle clock before it starts. The main loop
+  // cannot lower the clock again under this lock: it only does so at the end
+  // of loop(), on the main task, after its own Try lock has succeeded.
+  if (mode != Mode::Try && BoardConfig::isMetalioEInk4Plus()) powerManager.setPowerSaving(false);
+#endif
 }
 
 RenderLock::RenderLock([[maybe_unused]] Activity&, const Mode mode) : RenderLock(mode) {}

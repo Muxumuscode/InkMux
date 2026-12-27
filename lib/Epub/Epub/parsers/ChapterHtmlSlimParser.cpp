@@ -442,6 +442,30 @@ void ChapterHtmlSlimParser::applyInlineFontSize(StyleStackEntry& entry, const Cs
   entry.fontSize = renderer.getFontPointSize(renderer.getFontIdForSize(fontId, points));
 }
 
+// Superscripts and subscripts are drawn at half the size of their font
+// (GfxRenderer's renderCharScaled). Where a font comes in any size, the word
+// is given a face five quarters the size of the text around it, so it comes
+// out at five eighths of that text: a footnote mark that can be read. The
+// element's own font-size is left out, since a publisher's 0.8em on a raised
+// link otherwise stacks on the halving and leaves 40%. A font with fixed
+// sizes takes the nearest one it has, which may be the text's own (half size,
+// as before).
+uint8_t ChapterHtmlSlimParser::wordInlineFontSize() const {
+#if CROSSINK_SCALABLE_FONTS
+  if ((effectiveSup || effectiveSub) && !isLightMode() && tableDepth == 0 && currentTextBlock) {
+    const uint8_t around = effectiveSupSubBaseFontSize ? effectiveSupSubBaseFontSize
+                                                       : renderer.getFontPointSize(currentTextFontId());
+    if (around) {
+      const int points = std::clamp(around * 5 / 4, int(ScalableContentMinPointSize),
+                                    int(ScalableContentMaxPointSize));
+      const uint8_t available = renderer.getFontPointSize(renderer.getFontIdForSize(fontId, static_cast<uint8_t>(points)));
+      if (available) return available;
+    }
+  }
+#endif
+  return effectiveInlineFontSize;
+}
+
 void ChapterHtmlSlimParser::applyInheritedTextStyle(StyleStackEntry& entry, const CssStyle& css) {
   entry.textTransform = css.textTransform;
   entry.hasVisibility = css.defined.visibility;
@@ -532,6 +556,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveTextTransform = currentCssStyle.hasTextTransform() ? currentCssStyle.textTransform : CssTextTransform::None;
   uint32_t family = currentCssStyle.defined.fontFamily ? currentCssStyle.fontFamily : 0;
   effectiveInlineFontSize = 0;
+  effectiveSupSubBaseFontSize = 0;
   effectivePreserveWhitespace = currentCssStyle.hasWhiteSpace() && currentCssStyle.preserveWhitespace;
 
   // Apply inline style stack in order
@@ -562,6 +587,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
         paragraphIsRtl = entry.direction == CssTextDirection::Rtl;
       }
     }
+    const bool wasSupSub = effectiveSup || effectiveSub;
     if (entry.hasSup) {
       effectiveSup = entry.sup;
       if (entry.sup) effectiveSub = false;
@@ -570,6 +596,9 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
       effectiveSub = entry.sub;
       if (entry.sub) effectiveSup = false;
     }
+    // Taken before this entry's own size: a publisher's "font-size: 0.8em" on
+    // the element it raises is that element's idea of a superscript's size.
+    if (!wasSupSub && (effectiveSup || effectiveSub)) effectiveSupSubBaseFontSize = effectiveInlineFontSize;
     if (entry.fontSize && (blockStyleCount_ == 0 || entry.depth > blockStyleDepths_[blockStyleCount_ - 1]))
       effectiveInlineFontSize = entry.fontSize;
     if (entry.hasWhiteSpace) effectivePreserveWhitespace = entry.preserveWhitespace;
@@ -1405,7 +1434,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
                             honorsPublisherDecorations() && effectiveBackgroundBlack,
                             insideFootnoteLink ? currentFootnote.linkId : 0, partWordVisibleOffset,
                             partWordReferenceOffset, partWordInlinePadding, effectivePreserveWhitespace,
-                            TextBlock::packWordSize(effectiveInlineFontSize, effectiveHidden, backgroundSpace),
+                            TextBlock::packWordSize(wordInlineFontSize(), effectiveHidden, backgroundSpace),
                             effectiveFontFamily, !syntheticCharacterData, partWordSourceOffset, partWordSourceGaps);
   currentTextRunBytes = static_cast<uint16_t>(
       std::min<size_t>(currentTextRunBytes + static_cast<size_t>(partWordBufferIndex), UINT16_MAX));

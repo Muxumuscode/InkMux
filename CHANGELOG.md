@@ -1,9 +1,12 @@
-## [Unreleased] - InkMux (LilyGo T5 S3)
+## [Unreleased] - InkMux (LilyGo T5 S3, Metalio E-Ink 4 Plus)
 
 InkMux was called CrossMux until 2026-12-24. MiniMux's library sync and ratings sync need the owner's private MiniMux service and stay in the InkMux Prime build (`pio run -e lilygo-prime`); everything else in MiniMux works in every build with an OpenRouter key.
 
 ### Added
 
+- **Metalio E-Ink 4 Plus support** (`pio run -e metalio_eink4_plus`), built but not yet tried on a reader. The port is [glaucon1984/crossink-xray](https://github.com/glaucon1984/crossink-xray)'s (MIT), itself made from CrossPoint Reader's Plus work and the maker's open firmware: panel with 16 grays, touch, bezel and volume keys, warm/cool light, haptics and USB Drive. See `docs/metalio-eink4-plus.md`. InkMux adds MiniMux and the Bugout cards, and looks for updates in its own releases only.
+- **X-Ray** (from crossink-xray): with a `<book name>.xray.json` file beside an EPUB, Look Up on a character, place or term opens a card limited to what the book has told up to that page.
+- Touch readers: `Settings > Controls > Taps & Gestures > Long-press Time` sets how long a finger rests on a word before it is selected (from crossink-xray).
 - **MiniMux on your own OpenRouter key**, in every InkMux build and on every device (the X3/X4 included): open File Transfer, go to the web page it shows from a phone or computer, and paste the key under Settings > MiniMux > OpenRouter Key. The key is write-only there and never shown on the reader. MiniMux then shows on Home, in the reader's menu (More > Ask MiniMux) and as a shortcut action, and the device calls OpenRouter itself: the quick questions, typed questions and follow-ups, the story so far (chapters read into the memory at sleep, and all at once with *Catch up this book* or *Sync Now*), and the Previously page. Settings > MiniMux has a **Model** choice (Gemini 2.5 Flash Lite, the cheapest, or Gemini 2.5 Flash; *Other Model* on the web page takes any OpenRouter model id), **Check Key** (whether OpenRouter takes the key and what is left on it), and MiniMux Status shows what the key spent from this device today and this month. Answers and the story come in Spanish when the device is in Spanish (or with Answer Language). Give the key a monthly limit on openrouter.ai: the reader does not check server certificates yet. InkMux Prime with `/.crossmux/minimux.json` keeps using the owner's brain.
 
 - LilyGo T5-4.7 S3 Pro Lite support (`pio run -e lilygo`): parallel e-paper panel, GT911 touch, capacitive Home key, frontlight, RTC, and battery gauge.

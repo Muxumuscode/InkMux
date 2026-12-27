@@ -66,6 +66,7 @@ struct {
   bool exists(const char* path) const { return files.contains(path); }
 } Storage;
 struct UITheme {
+  static int coverThumbPixels(int logical) { return logical; }
   static std::string getCoverThumbPath(const std::string&, int, int, bool);
 };
 #include "production.inc"

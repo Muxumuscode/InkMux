@@ -51,6 +51,7 @@ class DictionaryDefinitionActivity final : public Activity {
         cachePath(std::move(bookCachePath)),
         recordHistory(recordHistory),
         historyWord(std::move(historyWord)),
+        lookupQuery_(this->historyWord),
         historyStatus(historyStatus),
         backgroundContext_(backgroundContext),
         backgroundRender_(backgroundRender),
@@ -78,6 +79,9 @@ class DictionaryDefinitionActivity final : public Activity {
   std::string cachePath;
   bool recordHistory;
   std::string historyWord;
+  // The word whose lookup produced the definition on screen. An X-Ray card is titled with
+  // its entry's name, so a switch to a dictionary asks for this word instead.
+  std::string lookupQuery_;
   LookupHistory::Status historyStatus;
   // Cross-definition back-navigation stack (compact: history-index + page per
   // entry, not owned strings). pendingBack_ carries the popped entry from the
@@ -221,6 +225,7 @@ class DictionaryDefinitionActivity final : public Activity {
   static void collectSpanForAdvances(void* ctx, const StyledSpan& span);
   void extractWordsFromLayout();
   void openDictionarySwitch(const std::string& displayedDictionary = {});
+  const std::string& dictionarySwitchWord() const;
 #if CROSSINK_APP_CAP_TOUCH
   bool showTouchDictionarySwitch() const;
   bool dictionarySwitchButtonContains(int x, int y) const;

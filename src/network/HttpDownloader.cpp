@@ -1020,7 +1020,8 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
     if (!budget.again(before, sink.downloaded) || budget.attempts >= (options.maxAttempts ? options.maxAttempts : 1))
       break;
     sink.resumeOffset = sink.downloaded;
-    LOG_INF("HTTP", "Retrying download at byte %zu (attempt %u)", sink.resumeOffset, budget.attempts + 1);
+    LOG_INF("HTTP", "Retrying download at byte %zu (attempt %u) heap free=%u maxAlloc=%u", sink.resumeOffset,
+            budget.attempts + 1, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     // Short, cancellable backoff on stalled connections; no extra task/buffer.
     for (unsigned i = 0; i < 10; ++i) {
       if (isCancelRequested(sink.cancelFlag, sink.shouldCancel)) break;

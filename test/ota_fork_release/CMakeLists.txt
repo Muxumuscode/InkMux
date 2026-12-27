@@ -1,0 +1,4 @@
+add_executable(OtaForkReleaseTest OtaForkReleaseTest.cpp)
+target_include_directories(OtaForkReleaseTest PRIVATE ${REPO_ROOT}/src/network)
+target_link_libraries(OtaForkReleaseTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(OtaForkReleaseTest)

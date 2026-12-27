@@ -360,6 +360,7 @@ void SettingsActivity::rebuildSettingsLists() {
   controlsHomeButtonSettings.clear();
   controlsFrontButtonSettings.clear();
   controlsSideButtonSettings.clear();
+  controlsSelectButtonSettings.clear();
   controlsTapsGesturesSettings.clear();
   controlsTwoFingerSwipeSettings.clear();
   controlsEdgeGestureSettings.clear();
@@ -426,14 +427,17 @@ void SettingsActivity::rebuildSettingsLists() {
       controlsSideButtonBaseCount + (hasSideButtonChordSetting(allSettings) ? 1u : 0u);
   const bool hasFrontButtons = deviceHasFrontButtons();
   // Capability is constant for a given target; keep both device paths.
+  // The Metalio E-Ink 4 Plus lists its bezel keys there instead.
   // cppcheck-suppress knownConditionTrueFalse
-  if (hasFrontButtons) {
+  if (hasFrontButtons || PLUS_CONTROLS_SUBMENU_COUNT != 0) {
     controlsFrontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   }
   controlsSideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
+  controlsSelectButtonSettings = buildControlsSelectButtonSettingsList(allSettings);
 
   // Front Buttons and Menu Navigation are both absent from touch-device menus.
   const size_t expectedControlsCount = controlsParentBaseCount + SLIDE_SWITCH_SETTINGS_COUNT +
+                                       PLUS_CONTROLS_SUBMENU_COUNT + PLUS_CONTROLS_HAPTIC_ROW_COUNT +
                                        // cppcheck-suppress knownConditionTrueFalse
                                        (hasFrontButtons ? 2u : 0u) + (gpio.hasHomeKey() ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_PAGE_TURN) ? 1u : 0u) +
@@ -441,8 +445,12 @@ void SettingsActivity::rebuildSettingsLists() {
                                        (hasSettingByName(allSettings, StrId::STR_TILT_NEXT_PAGE_ONLY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_TILT_SENSITIVITY) ? 1u : 0u) +
                                        (hasSettingByName(allSettings, StrId::STR_NEXT_PAGE) ? 1u : 0u);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  const size_t expectedFrontButtonCount = PLUS_FRONT_BUTTON_ROW_COUNT;
+#else
   // cppcheck-suppress knownConditionTrueFalse
   const size_t expectedFrontButtonCount = hasFrontButtons ? controlsFrontButtonCount : 0u;
+#endif
   if (controlsSettings.size() != expectedControlsCount ||
       (gpio.hasHomeKey() && controlsHomeButtonSettings.size() != controlsHomeButtonCount) ||
       controlsPowerSettings.size() < controlsPowerMinCount || controlsPowerSettings.size() > controlsPowerMaxCount ||
@@ -505,6 +513,9 @@ void SettingsActivity::setCurrentSettingsForCategory() {
           break;
         case SettingAction::ControlsSideButtons:
           currentSettings = &controlsSideButtonSettings;
+          break;
+        case SettingAction::ControlsSelectButton:
+          currentSettings = &controlsSelectButtonSettings;
           break;
         case SettingAction::ControlsTapsGestures:
           currentSettings = &controlsTapsGesturesSettings;
@@ -577,6 +588,8 @@ StrId SettingsActivity::activeSubmenuTitleId() const {
       return StrId::STR_FRONT_BUTTONS;
     case SettingAction::ControlsSideButtons:
       return sideButtonsNameId();
+    case SettingAction::ControlsSelectButton:
+      return StrId::STR_SELECT_BUTTON;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
     case SettingAction::ControlsTwoFingerSwipe:
@@ -1952,6 +1965,7 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::ControlsHomeButton:
       case SettingAction::ControlsFrontButtons:
       case SettingAction::ControlsSideButtons:
+      case SettingAction::ControlsSelectButton:
       case SettingAction::ControlsTapsGestures:
       case SettingAction::ControlsTwoFingerSwipe:
       case SettingAction::ControlsEdgeGestures:
@@ -2290,6 +2304,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
     titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
     screen.target().text(titleRect, I18N.get(submenuTitle), titleStyle);
+    drawControlsSubmenuNote(screen, activeSubmenu, sidePadding, static_cast<int16_t>(metrics.verticalSpacing));
   }
 
   // Settings rows. Values are built per render and owned for the draw only.
@@ -2345,7 +2360,7 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   // File Browser, reader menus, and the other list-style screens.
   props.labelText = screen.theme().bodyText;
   props.labelText.maxLines = 2;
-  if (activeSubmenu == SettingAction::ControlsSideButtons) {
+  if (controlsSubmenuGroupsByButton(activeSubmenu)) {
     props.headerText = screen.theme().smallText;
     props.headerText.bold = true;
   }
