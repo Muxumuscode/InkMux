@@ -13,7 +13,8 @@
 
 // InkMux has two builds for each of its readers (2026-12-24):
 // - InkMux (env:lilygo, env:metalio_eink4_plus): the public firmware.
-// - InkMux Prime (env:lilygo-prime, env:metalio-prime, -DINKMUX_PRIME=1): the owner's personal build. It adds what only works with the
+// - InkMux Prime (env:lilygo-prime, env:metalio-prime, -DINKMUX_PRIME=1): the owner's personal build. It adds what only
+// works with the
 //   owner's own services: MiniMux, the reading companion backed by a private brain (Ask MiniMux, the sleep sync,
 //   the story memory, the Previously page and Settings > MiniMux). Its update file has its own name (OtaUpdater).
 // Prime-only code is compiled in both builds and hidden in the public one, so each CrossInk release is merged once.
@@ -27,6 +28,13 @@
 #define INKMUX_BUGOUT 1
 #else
 #define INKMUX_BUGOUT 0
+#endif
+
+// MiniMux by voice (2026-12-27, minimux/Voice.h): needs a microphone and a speaker, which the T5 does not have.
+#if defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+#define INKMUX_VOICE 1
+#else
+#define INKMUX_VOICE 0
 #endif
 
 namespace inkmux {

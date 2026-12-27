@@ -4,14 +4,17 @@
 #include <FreeInkUIIcon.h>
 #include <HalGPIO.h>
 #include <I18n.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstring>
 
 #include "DeviceCapabilities.h"
+#include "InkMuxBuild.h"
 #include "KeyboardLayoutSet.h"
 #include "KeyboardTipsLayout.h"
 #include "MappedInputManager.h"
+#include "activities/network/VoiceQuestionActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -166,6 +169,7 @@ void KeyboardEntryActivity::onEnter() {
   touchRouter.holdMs = TOUCH_LONG_PRESS_MS;
   touchRouter.overrideHoldMs = TOUCH_DEL_LONG_PRESS_MS;
   interactionsReady = false;
+  dictation = inputType == InputType::Text && mappedInput.hasTouchHardware() && minimux::Voice::canDictate();
   requestUpdate();
 }
 
@@ -551,6 +555,37 @@ int KeyboardEntryActivity::textFieldMargin() const {
   return std::max(legacy, static_cast<int>(std::max(edges[1], edges[3])) + sideHints);
 }
 
+// Above the keys, on the right.
+Rect KeyboardEntryActivity::dictateButton() const {
+  const fui::Rect keys = keyboardRect();
+  const int margin = std::max(8, textFieldMargin() / 2);
+  const int height = inputLineHeight + 24;
+  const int width = renderer.getTextWidth(UI_12_FONT_ID, tr(STR_DICTATE)) + 56;
+  return Rect{keys.x + keys.width - margin - width, keys.y - height - 8, width, height};
+}
+
+void KeyboardEntryActivity::startDictation() {
+  auto listen =
+      makeUniqueNoThrow<VoiceQuestionActivity>(renderer, mappedInput, VoiceQuestionActivity::Purpose::Dictation);
+  if (!listen) return;
+  startActivityForResult(std::move(listen), [this](const ActivityResult& result) {
+    if (const auto* spoken = std::get_if<KeyboardResult>(&result.data); spoken && !result.isCancelled) {
+      RenderLock lock(*this);
+      std::string words = spoken->text;
+      if (cursorPos > 0 && cursorPos <= text.length() && text[cursorPos - 1] != ' ') words.insert(0, 1, ' ');
+      if (maxLength != 0) {
+        size_t room = maxLength > text.length() ? maxLength - text.length() : 0;
+        if (words.size() > room) {
+          while (room > 0 && (static_cast<uint8_t>(words[room]) & 0xC0) == 0x80) --room;
+          words.resize(room);
+        }
+      }
+      insertUtf8(words.c_str());
+    }
+    requestUpdate();
+  });
+}
+
 fui::Rect KeyboardEntryActivity::keyboardRect() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int rows = currentLayout().rowCount;
@@ -582,6 +617,14 @@ void KeyboardEntryActivity::loop() {
   int ty = 0;
 
   if (mappedInput.wasScreenTapped(tx, ty)) {
+    if (dictation) {
+      const Rect button = dictateButton();
+      if (tx >= button.x && tx < button.x + button.width && ty >= button.y && ty < button.y + button.height) {
+        touchRouter.reset();
+        startDictation();
+        return;
+      }
+    }
     size_t touchedCursorPos = 0;
     const InputFieldTouchTarget inputTarget = inputFieldTouchTargetFromPoint(tx, ty, touchedCursorPos);
     if (inputTarget == InputFieldTouchTarget::PasswordToggle) {
@@ -1039,6 +1082,14 @@ void KeyboardEntryActivity::render(RenderLock&&) {
         drawTip(tr(STR_KB_HINT_CLEAR_TEXT), y);
       }
     }
+  }
+
+  if (dictation) {
+    const Rect button = dictateButton();
+    renderer.drawRoundedRect(button.x, button.y, button.width, button.height, 2, 10, true);
+    renderer.drawText(UI_12_FONT_ID,
+                      button.x + (button.width - renderer.getTextWidth(UI_12_FONT_ID, tr(STR_DICTATE))) / 2,
+                      button.y + (button.height - lineHeight) / 2, tr(STR_DICTATE));
   }
 
   // The FreeInkUI keyboard draws the keys and registers their hit rects into

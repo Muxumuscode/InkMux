@@ -453,12 +453,12 @@ void ChapterHtmlSlimParser::applyInlineFontSize(StyleStackEntry& entry, const Cs
 uint8_t ChapterHtmlSlimParser::wordInlineFontSize() const {
 #if CROSSINK_SCALABLE_FONTS
   if ((effectiveSup || effectiveSub) && !isLightMode() && tableDepth == 0 && currentTextBlock) {
-    const uint8_t around = effectiveSupSubBaseFontSize ? effectiveSupSubBaseFontSize
-                                                       : renderer.getFontPointSize(currentTextFontId());
+    const uint8_t around =
+        effectiveSupSubBaseFontSize ? effectiveSupSubBaseFontSize : renderer.getFontPointSize(currentTextFontId());
     if (around) {
-      const int points = std::clamp(around * 5 / 4, int(ScalableContentMinPointSize),
-                                    int(ScalableContentMaxPointSize));
-      const uint8_t available = renderer.getFontPointSize(renderer.getFontIdForSize(fontId, static_cast<uint8_t>(points)));
+      const int points = std::clamp(around * 5 / 4, int(ScalableContentMinPointSize), int(ScalableContentMaxPointSize));
+      const uint8_t available =
+          renderer.getFontPointSize(renderer.getFontIdForSize(fontId, static_cast<uint8_t>(points)));
       if (available) return available;
     }
   }

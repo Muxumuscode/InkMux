@@ -41,7 +41,9 @@ bool t5SafeModeBoot = false;
 
 #include <cstdlib>
 
+#include "InkMuxBuild.h"
 #include "sync/ProgressBookIterator.h"
+#include "tts/ReadAloud.h"
 #include "util/PluginEvents.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
@@ -132,7 +134,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/boot_sleep/ChargingBookPreparation.h"
-#include "util/ChargePreparationRestartToken.h"
 #include "activities/boot_sleep/ImageFolderIndex.h"
 #include "activities/bugout/BugoutActivity.h"
 #include "activities/bugout/BugoutUpdateActivity.h"
@@ -157,6 +158,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "minimux/AskMini.h"
 #include "minimux/SleepSync.h"
 #include "network/UsbSerialFileTransfer.h"
+#include "util/ChargePreparationRestartToken.h"
 #ifndef SIMULATOR
 #include "WifiCredentialStore.h"
 #include "network/SleepBookSync.h"
@@ -795,7 +797,7 @@ bool handleGlobalPowerButtonAction(const CrossPointSettings::SHORT_PWRBTN action
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       activityManager.goToLibrary();
       return true;
-#if FREEINK_DEVICE_LILYGO
+#if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
       // The reader opens its own picker (it needs the page). Home opens its menu; anywhere else goes Home first.
       if (activityManager.isReaderActivity()) return false;
@@ -1592,6 +1594,9 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   const bool cableBoot = request.startedOnlyToPrepare();
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   HapticFeedback::stop();           // a pulse still playing must not outlast the power cut
+#if INKMUX_VOICE
+  tts::readAloud.shutdown(3000);
+#endif
   if (!cableBoot) APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
   const bool isQuickResumeSleep = SETTINGS.usesQuickResumeSleep(request.allowsTimeoutQuickResume());
@@ -1999,19 +2004,18 @@ void setup() {
   // built to hold the panel's XSTL line low while the radio is on, which this
   // build is not (FREEINK_METALIOPLUS_XSTL_LOW_WITH_RADIO=0, see
   // MetalioPlusPanelIdle.h).
-  WiFi.onEvent(
-      [](arduino_event_id_t event, arduino_event_info_t) {
-        static bool sta = false;
-        static bool ap = false;
-        if (event == ARDUINO_EVENT_WIFI_STA_START || event == ARDUINO_EVENT_WIFI_STA_STOP) {
-          sta = event == ARDUINO_EVENT_WIFI_STA_START;
-        } else if (event == ARDUINO_EVENT_WIFI_AP_START || event == ARDUINO_EVENT_WIFI_AP_STOP) {
-          ap = event == ARDUINO_EVENT_WIFI_AP_START;
-        } else {
-          return;
-        }
-        freeink::metalioplus::setRadioActive(sta || ap);
-      });
+  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t) {
+    static bool sta = false;
+    static bool ap = false;
+    if (event == ARDUINO_EVENT_WIFI_STA_START || event == ARDUINO_EVENT_WIFI_STA_STOP) {
+      sta = event == ARDUINO_EVENT_WIFI_STA_START;
+    } else if (event == ARDUINO_EVENT_WIFI_AP_START || event == ARDUINO_EVENT_WIFI_AP_STOP) {
+      ap = event == ARDUINO_EVENT_WIFI_AP_START;
+    } else {
+      return;
+    }
+    freeink::metalioplus::setRadioActive(sta || ap);
+  });
 #endif
 
   const auto wakeupReason = usbSleepWake ? HalGPIO::WakeupReason::PowerButton : gpio.getWakeupReason();
@@ -2019,8 +2023,7 @@ void setup() {
   const bool shortPressWakes = readWakeShortPressFromNvs();
   // The Metalio Plus boots after its power key is released, so it skips the check.
   if (!pending_firmware_boot::pending() && wakeupReason == HalGPIO::WakeupReason::PowerButton && !usbSleepWake &&
-      !BoardConfig::isMetalioEInk4Plus() &&
-      !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
+      !BoardConfig::isMetalioEInk4Plus() && !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
       !gpio.verifyPowerButtonWakeup(shortPressWakes, CrossPointSettings::POWER_BUTTON_LONG_PRESS_MS)) {
     LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
     powerManager.startDeepSleep(gpio);
@@ -2129,54 +2132,54 @@ void setup() {
     LOG_INF("BOOT", "Preparation restart: preparing books");
   } else
     switch (wakeupReason) {
-    case HalGPIO::WakeupReason::PowerButton:
-      break;
-    case HalGPIO::WakeupReason::AfterUSBPower:
-      if (pending_firmware_boot::pending()) break;  // First boot must not go back to sleep before verification.
+      case HalGPIO::WakeupReason::PowerButton:
+        break;
+      case HalGPIO::WakeupReason::AfterUSBPower:
+        if (pending_firmware_boot::pending()) break;  // First boot must not go back to sleep before verification.
 #if FREEINK_DEVICE_EEGO_A4
-      // Native-USB resets after flashing can report POWERON. Keep A4 awake
-      // so a flash or USB Drive exit cannot immediately send it back to sleep.
-      LOG_INF("BOOT", "AfterUSBPower route: continuing EEGO A4 boot");
-      break;
+        // Native-USB resets after flashing can report POWERON. Keep A4 awake
+        // so a flash or USB Drive exit cannot immediately send it back to sleep.
+        LOG_INF("BOOT", "AfterUSBPower route: continuing EEGO A4 boot");
+        break;
 #endif
       // Some boards power up on cable insertion. Inspect the card before the
       // early USB sleep route, without opening Home or starting a reader session.
 #ifndef SIMULATOR
-      if (deviceSupportsChargePreparation() && Storage.begin()) {
-        cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
-        if (cablePreparation) break;
-        if (!Storage.shutdown()) {
-          LOG_ERR("BOOT", "USB sleep storage shutdown failed");
-          break;
+        if (deviceSupportsChargePreparation() && Storage.begin()) {
+          cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
+          if (cablePreparation) break;
+          if (!Storage.shutdown()) {
+            LOG_ERR("BOOT", "USB sleep storage shutdown failed");
+            break;
+          }
         }
-      }
 #endif
-      LOG_INF("BOOT", "AfterUSBPower route: returning to sleep");
+        LOG_INF("BOOT", "AfterUSBPower route: returning to sleep");
 #if FREEINK_DEVICE_PICCO
-      // Keep the retained screen and use the normal USB sleep/wake path.
-      Frontlight.begin(0, 0, false);
-      putTiltSensorToSleepForDeepSleep();
-      {
-        // A cable-only boot reaches this path before the normal settings load.
-        const bool buttonPressed = holdPiccoUsbSleep();
-        if (buttonPressed) {
-          usbSleepWakeToken.arm();
-          ESP.restart();
-          return;
+        // Keep the retained screen and use the normal USB sleep/wake path.
+        Frontlight.begin(0, 0, false);
+        putTiltSensorToSleepForDeepSleep();
+        {
+          // A cable-only boot reaches this path before the normal settings load.
+          const bool buttonPressed = holdPiccoUsbSleep();
+          if (buttonPressed) {
+            usbSleepWakeToken.arm();
+            ESP.restart();
+            return;
+          }
         }
-      }
 #endif
-      powerManager.startDeepSleep(gpio);
-      return;
-    case HalGPIO::WakeupReason::AfterFlash:
-      // After flashing, just proceed to boot
-      LOG_INF("BOOT", "AfterFlash route: continuing boot");
-      break;
-    case HalGPIO::WakeupReason::Other:
-    default:
-      LOG_INF("BOOT", "Other wake route: continuing boot");
-      break;
-  }
+        powerManager.startDeepSleep(gpio);
+        return;
+      case HalGPIO::WakeupReason::AfterFlash:
+        // After flashing, just proceed to boot
+        LOG_INF("BOOT", "AfterFlash route: continuing boot");
+        break;
+      case HalGPIO::WakeupReason::Other:
+      default:
+        LOG_INF("BOOT", "Other wake route: continuing boot");
+        break;
+    }
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter

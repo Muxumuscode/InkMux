@@ -604,6 +604,10 @@ inline uint8_t shortcutRawValue(const ShortcutOptionCatalog catalog, const Cross
           return LongPress::LONG_MENU_ROTATE_FLIP;
         case Action::TOGGLE_PAGE_TURN_GESTURES:
           return LongPress::LONG_MENU_TOGGLE_PAGE_TURN_GESTURES;
+#if INKMUX_DEVICE
+        case Action::ASK_MINIMUX:
+          return LongPress::LONG_MENU_ASK_MINIMUX;
+#endif
         case Action::PAGE_TURN:
         case Action::PREVIOUS_PAGE:
         case Action::NEARBY_POSITION_SYNC:
@@ -758,7 +762,7 @@ inline constexpr size_t PLUS_BUTTON_SETTINGS_COUNT = 0;
 
 inline size_t getBaseSettingsCapacity() {
   return BASE_SETTINGS_CAPACITY + 14 + SLIDE_SWITCH_SETTINGS_COUNT + SHIP_MODE_SETTINGS_COUNT +
-         PANEL_VCOM_SETTINGS_COUNT + PAGE_TURN_ANIMATION_SETTINGS_COUNT + PLUS_BUTTON_SETTINGS_COUNT;
+         PANEL_VCOM_SETTINGS_COUNT + PAGE_TURN_ANIMATION_SETTINGS_COUNT + PLUS_BUTTON_SETTINGS_COUNT + INKMUX_VOICE;
 }
 
 using SettingVisitor = void (*)(SettingInfo&&, void*);
@@ -1133,8 +1137,7 @@ inline std::vector<SettingInfo> buildControlsSettingsParentList(const std::vecto
 
   std::vector<SettingInfo> settings;
   settings.reserve(3 + SLIDE_SWITCH_SETTINGS_COUNT + PLUS_CONTROLS_SUBMENU_COUNT + PLUS_CONTROLS_HAPTIC_ROW_COUNT +
-                   (hasHomeKey ? 1u : 0u) +
-                   (hasFrontButtons ? 2u : 0u) + (hasTiltPageTurnSetting ? 1u : 0u) +
+                   (hasHomeKey ? 1u : 0u) + (hasFrontButtons ? 2u : 0u) + (hasTiltPageTurnSetting ? 1u : 0u) +
                    (hasTiltPageTurnDirectionSetting ? 1u : 0u) + (hasTiltNextPageOnlySetting ? 1u : 0u) +
                    (hasTiltSensitivitySetting ? 1u : 0u) + (hasTapsGestures ? 1u : 0u));
   if (hasHomeKey) {
@@ -1310,7 +1313,10 @@ inline std::vector<SettingInfo> buildControlsSideButtonSettingsList(const std::v
 
 inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> displaySettings;
-  displaySettings.reserve(10 + (SETTINGS.slideSwitchControlsDarkMode() ? 0 : SETTINGS.darkModeScheduleEnabled ? 3 : 1) +
+  displaySettings.reserve(10 +
+                          (SETTINGS.slideSwitchControlsDarkMode() ? 0
+                           : SETTINGS.darkModeScheduleEnabled     ? 3
+                                                                  : 1) +
                           (PANEL_VCOM_SETTINGS_COUNT ? 1 : 0) + PAGE_TURN_ANIMATION_SETTINGS_COUNT);
 
   auto addDisplaySetting = [&](StrId nameId) {

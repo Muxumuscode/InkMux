@@ -24,6 +24,7 @@
 #include "SilentRestart.h"
 #include "WifiCredentialStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/network/VoiceQuestionActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/MiniMuxFace.h"
@@ -43,6 +44,7 @@ constexpr uint32_t REQUEST_TIMEOUT_MS = 60000;
 // A catch-up: the brain reads every chapter sent in one model call (a long book: up to about a minute).
 constexpr uint32_t CATCH_UP_TIMEOUT_MS = 150000;
 constexpr int UI_BODY_FONT = UI_12_FONT_ID;
+constexpr double SPEECH_USD_PER_BYTE = 0.99e-6;  // Kokoro on OpenRouter: $0.99 per million characters
 constexpr size_t FOLLOW_UP_MAX = 300;
 // A direct join to the last network: association plus DHCP usually take 3-5 s; give a slow router time before
 // falling back to the Wi-Fi screen (scan and pick).
@@ -304,6 +306,12 @@ void AskMiniActivity::ask() {
   const unsigned long started = millis();
   int status = -1;
   std::string body;
+  std::string audio;
+  spoken = AskMini::isSpoken(request);
+  if (spoken && !AskMini::loadVoiceBase64(audio)) {
+    fail(tr(STR_ASK_VOICE_NOT_HEARD));
+    return;
+  }
   {
     // One client for the whole network boot: a follow-up reuses the open connection (keep-alive) and skips the
     // TLS handshake. SecureHttpClient reconnects by itself when the server closed it.
@@ -316,13 +324,21 @@ void AskMiniActivity::ask() {
     http->setInsecure();
     http->setTimeout(REQUEST_TIMEOUT_MS);
     if (config.direct) {
-      status = minimux::Direct::ask(*http, request, config.spanish, body);  // OpenRouter on the device's key
+      // OpenRouter on the device's key
+      status = minimux::Direct::ask(*http, request, config.spanish, body, spoken ? &audio : nullptr);
     } else if (http->begin(config.url)) {
       http->addHeader("Content-Type", "application/json");
       http->addHeader("Accept", "application/json");
       http->addHeader(config.header, config.token);
       http->addHeader("x-pod-device", "crossmux-t5");  // the brain's cost log groups questions by device
-      status = http->POST(request);
+      if (spoken) {
+        std::string whole = AskMini::withAudio(request, audio);
+        audio.clear();
+        audio.shrink_to_fit();
+        status = http->POST(whole);
+      } else {
+        status = http->POST(request);
+      }
       body = http->getString();
     } else {
       LOG_ERR("ASK", "Bad brain URL in %s", AskMini::CONFIG_PATH);
@@ -350,14 +366,28 @@ void AskMiniActivity::ask() {
                                 return c == AskMini::MARK_HEADING || c == AskMini::MARK_NAME || c == AskMini::MARK_LIST;
                               }),
                answer.end());
+  // What to say aloud. The brain decides: its "speech" is the answer written for the ear, or only a short line when the
+  // answer used private notes. Without one (OpenRouter on the device's key) the answer itself is spoken.
+  std::string speech;
   costLine.clear();
   {
     // What this answer cost and today's running total (answers plus the memory step), so a costly setting shows.
     JsonDocument filter;
     filter["cost"] = true;
     filter["totals"]["day"]["usd"] = true;
+    filter["heard"] = true;
+    filter["lang"] = true;
+    filter["speech"] = true;
     JsonDocument doc;
-    if (!deserializeJson(doc, body, DeserializationOption::Filter(filter)) && !doc["cost"].isNull()) {
+    const bool parsed = !deserializeJson(doc, body, DeserializationOption::Filter(filter));
+    const char* heard = doc["heard"] | "";
+    if (parsed) {
+      speech = doc["speech"] | "";
+      const std::string lang = doc["lang"] | "";
+      if (!lang.empty()) config.spanish = lang == "es";  // the voice that says it
+    }
+    if (parsed && spoken && heard[0]) label = heard;  // the words as they were understood
+    if (parsed && !doc["cost"].isNull()) {
       const double cost = doc["cost"] | 0.0;
       const double today = doc["totals"]["day"]["usd"] | -1.0;
       char line[48];
@@ -370,13 +400,32 @@ void AskMiniActivity::ask() {
     }
   }
   if (!AskMini::saveAnswer(label, answer)) LOG_ERR("ASK", "Could not keep the answer on SD");
+  if (config.direct) speech = answer;
+  speakAnswer(config, speech);
   {
     RenderLock lock(*this);
     state = State::Answer;
     page = 0;
+    wasSpeaking = speaker.busy();
     layout();
   }
   requestUpdate(true);
+}
+
+void AskMiniActivity::speakAnswer(const AskMini::Config& config, const std::string& speech) {
+  if (!minimux::Voice::kAvailable || !http || speech.empty() ||
+      SETTINGS.minimuxSpeak == CrossPointSettings::MINIMUX_SPEAK_OFF)
+    return;
+  if (!spoken && SETTINGS.minimuxSpeak != CrossPointSettings::MINIMUX_SPEAK_ALWAYS) return;
+  minimux::Voice::SpeechSource source;
+  if (!minimux::Voice::speechSource(source, config.spanish)) return;
+  const bool direct = config.direct;
+  if (!speaker.start(*http, std::move(source), speech, SETTINGS.speechVolume)) {
+    LOG_ERR("ASK", "Cannot speak the answer");
+  } else if (direct) {
+    // OpenRouter does not say what speech cost, so the spend log gets its list price.
+    minimux::Direct::addSpend(static_cast<double>(speech.size()) * SPEECH_USD_PER_BYTE);
+  }
 }
 
 void AskMiniActivity::fail(std::string message) {
@@ -501,6 +550,34 @@ Rect AskMiniActivity::askMoreRect() const {
 }
 
 void AskMiniActivity::askMore() {
+  if (speaker.busy()) {
+    speaker.stop();  // the button said "Stop talking"; loop() puts "Ask more" back
+    return;
+  }
+  // A spoken conversation goes on by voice.
+  if (minimux::Voice::kAvailable && spoken) {
+    askMoreByVoice();
+  } else {
+    askMoreByKeyboard();
+  }
+}
+
+void AskMiniActivity::askMoreByVoice() {
+  auto listen = makeUniqueNoThrow<VoiceQuestionActivity>(renderer, mappedInput);
+  if (!listen) {
+    askMoreByKeyboard();
+    return;
+  }
+  startActivityForResult(std::move(listen), [this](const ActivityResult& result) {
+    if (result.isCancelled || !std::holds_alternative<MenuResult>(result.data)) {
+      requestUpdate(true);
+      return;
+    }
+    sendFollowUp(std::string());
+  });
+}
+
+void AskMiniActivity::askMoreByKeyboard() {
   auto keyboard =
       makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, tr(STR_ASK_MINI_FOLLOW_UP), "", FOLLOW_UP_MAX);
   if (!keyboard) {
@@ -524,18 +601,22 @@ void AskMiniActivity::sendFollowUp(const std::string& typed) {
     std::string savedLabel;
     if (!AskMini::loadRequest(body, savedLabel)) body = "{}";
   }
-  if (!AskMini::makeFollowUp(body, typed)) {
+  const auto change = [&typed](std::string& b) {
+    return typed.empty() ? AskMini::makeSpokenFollowUp(b) : AskMini::makeFollowUp(b, typed);
+  };
+  if (!change(body)) {
     body = "{}";
-    if (!AskMini::makeFollowUp(body, typed)) {
+    if (!change(body)) {
       fail(tr(STR_ASK_MINI_SAVE_FAILED));
       return;
     }
   }
-  if (!AskMini::saveRequestBody(body, typed)) LOG_ERR("ASK", "Could not keep the follow-up on SD");
+  const std::string newLabel = typed.empty() ? std::string(tr(STR_ASK_VOICE_LABEL)) : typed;
+  if (!AskMini::saveRequestBody(body, newLabel)) LOG_ERR("ASK", "Could not keep the follow-up on SD");
 
   if (mode == Mode::Network) {
     request = std::move(body);
-    label = typed;
+    label = newLabel;
     if (hasActiveStationWifiConnection()) {
       ask();
     } else {
@@ -611,6 +692,7 @@ AskMiniActivity::~AskMiniActivity() = default;
 
 void AskMiniActivity::onExit() {
   Activity::onExit();
+  speaker.stop();  // before the connection it uses goes
   if (library) {
     library->finish();  // a sync cut short by Back keeps what was sent; the rest goes next time
     library.reset();
@@ -918,7 +1000,15 @@ void AskMiniActivity::syncLibraryStep() {
 }
 
 void AskMiniActivity::loop() {
-  if (state == State::Answer && mode == Mode::Network && !libraryDone) syncLibraryStep();
+  if (wasSpeaking != speaker.busy()) {
+    {
+      RenderLock lock(*this);
+      wasSpeaking = speaker.busy();
+      layout();
+    }
+    requestUpdate();
+  }
+  if (state == State::Answer && mode == Mode::Network && !libraryDone && !wasSpeaking) syncLibraryStep();
   if (state == State::Joining) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       leave();

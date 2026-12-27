@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "MiniMux.h"
 
@@ -161,4 +163,82 @@ TEST(MiniMuxSource, EmptyQuestionIsEmpty) {
   EXPECT_TRUE(q.empty());
   q.preset = Preset::Explain;
   EXPECT_FALSE(q.empty());
+}
+
+TEST(MiniMuxVoice, WavHeaderDescribesTheSound) {
+  const auto h = wavHeader(16000, 32000);
+  EXPECT_EQ(std::string(h.begin(), h.begin() + 4), "RIFF");
+  EXPECT_EQ(std::string(h.begin() + 8, h.begin() + 16), "WAVEfmt ");
+  EXPECT_EQ(h[22], 1);
+  EXPECT_EQ(h[24] | (h[25] << 8), 16000);
+  EXPECT_EQ(h[34], 16);
+  EXPECT_EQ(std::string(h.begin() + 36, h.begin() + 40), "data");
+  EXPECT_EQ(h[40] | (h[41] << 8) | (h[42] << 16), 32000);
+}
+
+namespace {
+std::vector<uint8_t> pcm(const std::vector<int16_t>& samples) {
+  std::vector<uint8_t> out;
+  for (const int16_t s : samples) {
+    out.push_back(static_cast<uint8_t>(s & 0xFF));
+    out.push_back(static_cast<uint8_t>((s >> 8) & 0xFF));
+  }
+  return out;
+}
+}  // namespace
+
+TEST(MiniMuxVoice, ResamplesTwentyFourToSixteen) {
+  const auto in = pcm(std::vector<int16_t>(24000, 1000));
+  std::vector<int16_t> out;
+  SpeechResampler r(24000);
+  r.feed(in.data(), in.size(), out);
+  EXPECT_NEAR(static_cast<double>(out.size()), 16000.0, 1.0);
+  for (const int16_t s : out) ASSERT_EQ(s, 1000);
+}
+
+TEST(MiniMuxVoice, PiecesOfAnySizeGiveTheSameSound) {
+  std::vector<int16_t> samples;
+  for (int i = 0; i < 3000; ++i) samples.push_back(static_cast<int16_t>((i * 7919) % 60000 - 30000));
+  const auto in = pcm(samples);
+  std::vector<int16_t> whole, pieces;
+  SpeechResampler a(24000), b(24000);
+  a.feed(in.data(), in.size(), whole);
+  for (size_t at = 0, n = 1; at < in.size(); at += n, n = n % 7 + 1)
+    b.feed(in.data() + at, std::min(n, in.size() - at), pieces);
+  EXPECT_EQ(whole, pieces);
+}
+
+TEST(MiniMuxVoice, SameRatePassesThrough) {
+  const std::vector<int16_t> samples{1, -2, 32767, -32768};
+  const auto in = pcm(samples);
+  std::vector<int16_t> out;
+  SpeechResampler r(16000);
+  r.feed(in.data(), in.size(), out);
+  EXPECT_EQ(out, samples);
+}
+
+TEST(MiniMuxVoice, ChunksEndAtSentencesAndKeepEveryWord) {
+  const std::string text = "One two three. Four five six!\n\nSeven  eight nine? Ten eleven twelve thirteen fourteen.";
+  const auto chunks = speechChunks(text, 32);
+  ASSERT_GE(chunks.size(), 3u);
+  EXPECT_EQ(chunks[0], "One two three. Four five six!");
+  std::string joined;
+  for (const auto& c : chunks) {
+    EXPECT_LE(c.size(), 32u);
+    if (!joined.empty()) joined += ' ';
+    joined += c;
+  }
+  EXPECT_EQ(joined, "One two three. Four five six! Seven eight nine? Ten eleven twelve thirteen fourteen.");
+}
+
+TEST(MiniMuxVoice, ChunksNeverCutAUtf8Character) {
+  std::string text;
+  for (int i = 0; i < 40; ++i) text += "\xC3\xA9";
+  std::string joined;
+  for (const auto& c : speechChunks(text, 7)) {
+    ASSERT_NE(static_cast<unsigned char>(c[0]) & 0xC0, 0x80);
+    joined += c;
+  }
+  EXPECT_EQ(joined, text);
+  EXPECT_TRUE(speechChunks(" \n ", 10).empty());
 }

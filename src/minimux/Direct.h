@@ -7,7 +7,7 @@
 // AskMini::loadConfig picks the way: InkMux Prime with /.crossmux/minimux.json talks to the owner's brain; any
 // build with a key and no brain file comes here. The prompts are the brain's (reading.js, story.js), kept in step
 // by hand. Left out on purpose: the library sync, ratings and "what should I read next" from the library (the
-// brain's dashboard), and voice.
+// brain's dashboard). Spoken questions and answers: minimux/Voice.h.
 //
 // The key lives in KEY_PATH on the SD card, never in the settings file or the log. The HTTPS client does not check
 // certificates yet (like every client in this firmware), so give the key a monthly limit on openrouter.ai.
@@ -46,14 +46,17 @@ struct Reply {
 // One chat call. `history`: earlier user and assistant turns, alternating, before `user`. `json`: ask for a JSON
 // object back. The cost is added to the spend log.
 Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std::string& user, int maxTokens,
-           uint32_t timeoutMs, bool json = false, const std::string* history = nullptr, size_t historyCount = 0);
+           uint32_t timeoutMs, bool json = false, const std::string* history = nullptr, size_t historyCount = 0,
+           const std::string* audio = nullptr);
 // The screen text for a failed reply (no key credit, bad key, busy, network).
 std::string errorText(const Reply& reply);
 
 // A question in the request shape the brain takes (minimux::buildAskJson). `replyJson` gets the brain's reply
 // shape, so AskMiniActivity reads both the same way: {"text", "cost", "totals": {"day": {"usd"}}} or {"error"}.
 // Returns the HTTP status.
-int ask(freeink::SecureHttpClient& http, const std::string& requestBody, bool spanish, std::string& replyJson);
+// `audio`: the recording of a spoken question (base64 WAV), else null.
+int ask(freeink::SecureHttpClient& http, const std::string& requestBody, bool spanish, std::string& replyJson,
+        const std::string* audio = nullptr);
 
 // Settings > MiniMux > Check Key: whether OpenRouter takes the key, and what is left on it.
 std::string checkKey(freeink::SecureHttpClient& http);

@@ -43,7 +43,8 @@ def patch_network_manager(env, node):
         write_patch,
     )
     # Compile with the Network library's environment so its local headers resolve.
-    return env.Object(generated)
+    # One node, not the list: on a first build with a custom sdkconfig the platform runs its own middleware after this.
+    return env.Object(generated)[0]
 
 
 Import("env")

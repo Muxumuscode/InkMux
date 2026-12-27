@@ -1,0 +1,33 @@
+Vendored third-party code. Files are copied unchanged unless listed below.
+
+src/   NanoVoice.cpp by remixer-dec, https://github.com/remixer-dec/NanoVoice.cpp
+       commit af65115bce9a670a14f9097084beed824d298122, Apache-2.0 (LICENSE).
+       Upstream has no NOTICE file.
+       Only the Inflect Atom v3 path and the headers it needs are kept.
+       Changed: atom_dsp.cpp, atom_dsp_fast.cpp and atom_model.cpp allocate
+       their lookup tables on the heap instead of as static objects, so they
+       land in PSRAM rather than scarce internal RAM (marked "CrossPoint:").
+       parallel.h: the caller runs the helper thread's half of a parallel_for
+       itself when the helper has not started it (marked "CrossPoint:").
+       atom_model.{h,cpp}: atom_multiply is a plain C++ loop with eight
+       running sums; it no longer calls esp-dsp. atom_dsp_fast.cpp: the FIR
+       computes four outputs per pass and filters half of the signal on each
+       core; the harmonic and noise branches run on one core each.
+       atom_frontend.{h,cpp}, atom_synthesizer.cpp: a token with no
+       pronunciation is left out and logged instead of failing the sentence.
+       atom_model.{h,cpp}, atom_synthesizer.{h,cpp}: predict() takes a pace
+       that scales every predicted duration (all marked "CrossPoint:").
+       Added: nanovoice_api.{h,cpp} (exception-free entry points) and
+       runtime_port_esp32.cpp (runtime hooks), by the CrossPoint authors,
+       Apache-2.0.
+
+ggml/  ggml, https://github.com/ggml-org/ggml
+       commit 9be313313c8ecb9488911bd64550190e3ed80f38, MIT (ggml/LICENSE).
+       Core, quantization, GGUF and backend-buffer sources only; no CPU
+       compute backend. src/ggml-impl.h carries NanoVoice's
+       patches/ggml/0001-esp32-low-memory-support.patch include guard.
+
+Weights and lexicon are not in this tree. scripts/pack_voice_data.py fetches:
+  Inflect-Atom-v3 GGUF, https://huggingface.co/remixerdec/Inflect-Atom-v3-GGUF
+  (Apache-2.0, Owen Song); lexicon.alx is derived from the Misaki 0.9.4
+  dictionaries (Apache-2.0, hexgrad).

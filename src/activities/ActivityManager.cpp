@@ -1,5 +1,6 @@
 #include "ActivityManager.h"
 
+#include "InkMuxBuild.h"
 #include "activities/bugout/BugoutActivity.h"
 #include "activities/plugins/PluginCatalogActivity.h"
 
@@ -1257,8 +1258,8 @@ bool ActivityManager::goToSleep(SleepRequest request, ChargingBookPreparation* r
   // After a restart made to prepare books the sleep screen is drawn again, with
   // its Indexing label, once there is work to do. A screen that keeps the page
   // the reader was on cannot be drawn from a fresh start, and stays as it is.
-  const bool keepsReaderPage =
-      SETTINGS.usesQuickResumeSleep(request.allowsTimeoutQuickResume()) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
+  const bool keepsReaderPage = SETTINGS.usesQuickResumeSleep(request.allowsTimeoutQuickResume()) ||
+                               SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
   const bool preserveSleepFrame = request.isCableBoot() || (request.isPreparationRestart() && keepsReaderPage);
 #endif
   // Hold the visible page steady from the first sleep indication through reader saves.

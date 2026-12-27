@@ -19,14 +19,14 @@ constexpr unsigned long HOLD_RECOGNISED_MS = 250;
 // returns early on any other task (the render task and network tasks ask for
 // redraws too, and those are not answers to a touch).
 std::atomic<TaskHandle_t> inputTask{nullptr};
-bool armed = false;       // this frame carries a touch that has not vibrated yet
-bool holdFrame = false;   // this frame's contact is a finger at rest, long enough
-bool touchPulsed = false; // the contact has had its pulse
-bool holdPulsed = false;  // the contact has had its hold pulse
+bool armed = false;        // this frame carries a touch that has not vibrated yet
+bool holdFrame = false;    // this frame's contact is a finger at rest, long enough
+bool touchPulsed = false;  // the contact has had its pulse
+bool holdPulsed = false;   // the contact has had its hold pulse
 
 uint8_t level() {
   return SETTINGS.hapticIntensity <= CrossPointSettings::HAPTIC_HIGH ? SETTINGS.hapticIntensity
-                                                                    : CrossPointSettings::HAPTIC_HIGH;
+                                                                     : CrossPointSettings::HAPTIC_HIGH;
 }
 }  // namespace
 

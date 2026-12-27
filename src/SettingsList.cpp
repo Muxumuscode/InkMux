@@ -1,6 +1,7 @@
 #include "SettingsList.h"
 
 #include "ButtonNames.h"
+#include "InkMuxBuild.h"
 #include "minimux/Direct.h"
 #include "sync/DocumentMatching.h"
 #include "util/ImageDisplayMode.h"
@@ -180,6 +181,27 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                         "minimuxLanguage", StrId::STR_CAT_MINIMUX));
   add(SettingInfo::Toggle(StrId::STR_MINIMUX_SHOW_COST, &CrossPointSettings::minimuxShowCost, "minimuxShowCost",
                           StrId::STR_CAT_MINIMUX));
+#if INKMUX_VOICE
+  add(SettingInfo::Enum(StrId::STR_MINIMUX_SPEAK, &CrossPointSettings::minimuxSpeak,
+                        {StrId::STR_OFF, StrId::STR_MINIMUX_SPEAK_VOICE, StrId::STR_MINIMUX_SPEAK_ALWAYS},
+                        "minimuxSpeak", StrId::STR_CAT_MINIMUX));
+  add(SettingInfo::Value(StrId::STR_SPEECH_VOLUME, &CrossPointSettings::speechVolume, {10, 100, 5}, "speechVolume",
+                         StrId::STR_CAT_MINIMUX));
+  add(SettingInfo::Enum(StrId::STR_READ_ALOUD_ENGINE, &CrossPointSettings::readAloudEngine,
+                        {StrId::STR_READ_ALOUD_AUTO, StrId::STR_READ_ALOUD_OFFLINE, StrId::STR_READ_ALOUD_ONLINE},
+                        "readAloudEngine", StrId::STR_CAT_MINIMUX));
+  add(SettingInfo::Enum(StrId::STR_READ_ALOUD_SPEED, &CrossPointSettings::readAloudSpeed,
+                        {StrId::STR_READ_ALOUD_SLOW, StrId::STR_READ_ALOUD_NORMAL, StrId::STR_READ_ALOUD_FAST,
+                         StrId::STR_READ_ALOUD_FASTER},
+                        "readAloudSpeed", StrId::STR_CAT_MINIMUX));
+  add(SettingInfo::Enum(StrId::STR_READ_ALOUD_VOICE, &CrossPointSettings::readAloudVoice,
+                        {StrId::STR_VOICE_CASSIDY, StrId::STR_VOICE_MARK, StrId::STR_VOICE_HOPE,
+                         StrId::STR_VOICE_SOPHIA, StrId::STR_VOICE_JAMES, StrId::STR_VOICE_JASPER},
+                        "readAloudVoice", StrId::STR_CAT_MINIMUX));
+  add(SettingInfo::Enum(StrId::STR_MINIMUX_SHORTCUT, &CrossPointSettings::minimuxShortcut,
+                        {StrId::STR_MINIMUX_SHORTCUT_LISTEN, StrId::STR_MINIMUX_SHORTCUT_MENU}, "minimuxShortcut",
+                        StrId::STR_CAT_MINIMUX));
+#endif
   add(SettingInfo::Enum(StrId::STR_MINIMUX_MODEL, &CrossPointSettings::minimuxModel,
                         {StrId::STR_MINIMUX_MODEL_LITE, StrId::STR_MINIMUX_MODEL_SMARTER}, "minimuxModel",
                         StrId::STR_CAT_MINIMUX));
@@ -417,8 +439,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   // persisted, category-less so it stays off the Settings screen.
   add(SettingInfo::Value16(StrId::STR_PANEL_VCOM_LABEL, &CrossPointSettings::panelVcomRecordMv,
                            {0, HalPanelVcom::MAX_MV, 1}, "panelVcomRecordMv"));
-  add(SettingInfo::Toggle(StrId::STR_PAGE_TURN_ANIMATION, &CrossPointSettings::pageTurnAnimation,
-                          "pageTurnAnimation", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_PAGE_TURN_ANIMATION, &CrossPointSettings::pageTurnAnimation, "pageTurnAnimation",
+                          StrId::STR_CAT_DISPLAY));
 #endif
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---

@@ -41,6 +41,7 @@
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
 #include "activities/network/AskMiniActivity.h"
+#include "activities/network/VoiceQuestionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "activities/util/OptionSelectionActivity.h"
@@ -677,8 +678,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
         LOG_ERR("HOME", "Cannot allocate EPUB for cover grid thumbnail");
         continue;
       }
-      if (!epub->generateCoverGridThumbnail(thumbPixelWidth, thumbPixelHeight, &renderer,
-                                            SETTINGS.getReaderFontId())) {
+      if (!epub->generateCoverGridThumbnail(thumbPixelWidth, thumbPixelHeight, &renderer, SETTINGS.getReaderFontId())) {
         LOG_ERR("HOME", "Cannot create cover grid thumbnail: %s", book.path.c_str());
       }
     } else if (FsHelpers::hasXtcExtension(book.path)) {
@@ -1592,7 +1592,7 @@ void HomeActivity::loop() {
 #if INKMUX_DEVICE
   if (AskMini::openOnNextHome) {
     AskMini::openOnNextHome = false;
-    onAskMiniOpen();
+    askMiniShortcut();
     return;
   }
 #endif
@@ -2356,7 +2356,7 @@ void HomeActivity::activateCoverGridSelection() {
 bool HomeActivity::handleShortcutAction(const CrossPointSettings::SHORT_PWRBTN action) {
 #if INKMUX_DEVICE
   if (action == CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX) {
-    onAskMiniOpen();
+    askMiniShortcut();
     return true;
   }
 #endif
@@ -2738,6 +2738,43 @@ void HomeActivity::onGamesOpen() {
 
 void HomeActivity::onBugoutOpen() { activityManager.goToBugout(); }
 
+void HomeActivity::askMiniShortcut() {
+  if (minimux::Voice::kAvailable && SETTINGS.minimuxShortcut == CrossPointSettings::MINIMUX_SHORTCUT_LISTEN &&
+      AskMini::isConfigured()) {
+    askMiniByVoice();
+  } else {
+    onAskMiniOpen();
+  }
+}
+
+void HomeActivity::askMiniByVoice() {
+  auto listen = makeUniqueNoThrow<VoiceQuestionActivity>(renderer, mappedInput);
+  if (!listen) {
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(listen), [this](const ActivityResult& result) {
+    if (result.isCancelled || !std::holds_alternative<MenuResult>(result.data)) {
+      requestUpdate();
+      return;
+    }
+    AskMini::clearLook();
+    if (!AskMini::saveRequest(minimux::Question{}, nullptr, tr(STR_ASK_VOICE_LABEL), true)) {
+      BookActions::drawToast(renderer, tr(STR_ASK_MINI_SAVE_FAILED));
+      delay(1800);
+      requestUpdate();
+      return;
+    }
+    auto handoff =
+        makeUniqueNoThrow<AskMiniActivity>(renderer, mappedInput, AskMiniActivity::Mode::Handoff, AskMini::FROM_HOME);
+    if (handoff) {
+      activityManager.replaceActivity(std::move(handoff));
+    } else {
+      requestUpdate();
+    }
+  });
+}
+
 void HomeActivity::onAskMiniOpen() {
   if (!AskMini::isConfigured()) {
     BookActions::drawToast(renderer, tr(STR_ASK_MINI_NOT_SET_UP));
@@ -2746,11 +2783,12 @@ void HomeActivity::onAskMiniOpen() {
     return;
   }
   std::vector<std::string> options;
-  options.reserve(4);
+  options.reserve(5);
   options.emplace_back(tr(STR_ASK_MINI_TYPE));
   options.emplace_back(tr(STR_ASK_MINI_READ_NEXT));
   options.emplace_back(tr(STR_ASK_MINI_LAST_ANSWER));
   options.emplace_back(tr(STR_MINIMUX_SYNC_NOW));
+  if (minimux::Voice::kAvailable) options.emplace_back(tr(STR_ASK_VOICE));
   auto picker = makeUniqueNoThrow<OptionSelectionActivity>(renderer, mappedInput, "AskMini", StrId::STR_ASK_MINI,
                                                            std::move(options), 0, false, mappedInput.hasTouch());
   if (!picker) {
@@ -2781,6 +2819,10 @@ void HomeActivity::onAskMiniOpen() {
       } else {
         requestUpdate();
       }
+      return;
+    }
+    if (choice->index == 4) {
+      askMiniByVoice();
       return;
     }
     if (choice->index == 3) {

@@ -27,14 +27,15 @@
 #include "BookmarkStore.h"
 #include "DailyReadingStats.h"
 #include "DeferredGrayscale.h"
-#include "PreparedPage.h"
 #include "EndOfBookOptions.h"
 #include "EpubLinkReturnState.h"
 #include "EpubReaderMenuModel.h"
 #include "FootnoteLinkTargets.h"
 #include "GlobalReadingStats.h"
+#include "InkMuxBuild.h"
 #include "ManualPageTurnQueue.h"
 #include "PluginReaderEvents.h"
+#include "PreparedPage.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
 #include "ReadingSessionJournal.h"
@@ -46,6 +47,8 @@
 #include "components/OptionPopup.h"
 #include "sync/KeptPosition.h"
 #include "sync/SyncPending.h"
+#include "tts/ReadAloud.h"
+#include "tts/SpeechText.h"
 #if CROSSINK_APP_CAP_TOUCH
 #include "activities/reader/ReaderPinchGesture.h"
 #endif
@@ -650,6 +653,23 @@ class EpubReaderActivity final : public Activity {
   // InkMux Ask Mini: picker, then the request and the restart into its network boot.
   // `preset` is a minimux::Preset value; `typed` is the keyboard question.
   void openAskMini();
+  // Reading aloud (tts/ReadAloud.h, readers with a speaker): pages go to the voice one ahead, and the page on the
+  // screen turns when the voice reaches its end. Turning a page by hand stops it.
+#if INKMUX_VOICE
+  bool readAloudActive = false;
+  bool readAloudHeard = false;
+  int readAloudSpine = 0;
+  int readAloudNextPage = 0;
+  int readAloudShownPage = 0;
+  tts::SpeechTextBuilder readAloudText;
+  bool updateReadAloud();  // true: this loop pass is done
+  void queueReadAloudPages(RenderLock& lock);
+#endif
+  void startReadAloud();
+  void stopReadAloud();
+  void silenceReadAloud();  // stops it and waits for the speaker to be free
+  void askMiniShortcut();   // the menu, or straight to listening (Settings > MiniMux > MiniMux Key)
+  void askMiniByVoice();    // readers with a microphone (minimux/Voice.h)
   void openRateBook();
   // MiniMux's memory of this book (minimux/StoryMemory.h), offline. Previously is the page shown when the book is
   // opened after a while away; GoingOn and Characters answer those picker rows offline, with "Ask online".
@@ -661,7 +681,7 @@ class EpubReaderActivity final : public Activity {
   std::atomic<bool> previouslyPending{false};
   // On close: the last lines read, for the Previously page (offline).
   void noteStoryLeftOff();
-  void sendAskMini(uint8_t preset, const std::string& typed, const std::string& label);
+  void sendAskMini(uint8_t preset, const std::string& typed, const std::string& label, bool spoken = false);
   // Opens the reader menu for the current position (short-press Confirm)
   void openReaderMenu();
   void applyOrientation(uint8_t orientation);
@@ -734,7 +754,12 @@ class EpubReaderActivity final : public Activity {
     cleanImageBasePending = true;
     return true;
   }
-  bool preventAutoSleep() override { return automaticPageTurnActive; }
+  bool preventAutoSleep() override {
+#if INKMUX_VOICE
+    if (readAloudActive && !tts::readAloud.isPaused()) return true;
+#endif
+    return automaticPageTurnActive;
+  }
   // Caller holds RenderLock. Distant partial-cache replay on PSRAM is optional idle work.
   bool sectionBuildNeedsFastTick() const {
     return section && section->isBuilding() &&

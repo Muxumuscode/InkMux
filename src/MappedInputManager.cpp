@@ -134,8 +134,7 @@ size_t buttonIndex(MappedInputManager::Button button) { return static_cast<size_
 MappedInputManager::Button plusReaderRole(const bool bezelKey, const ButtonIndex physical, const bool byPlace = false) {
   using Button = MappedInputManager::Button;
   const bool first = physical == HalGPIO::BTN_UP;  // the bezel's left key, or volume up
-  const bool follows =
-      byPlace || (bezelKey ? SETTINGS.bezelKeysOrientationAware : SETTINGS.sideButtonOrientationAware);
+  const bool follows = byPlace || (bezelKey ? SETTINGS.bezelKeysOrientationAware : SETTINGS.sideButtonOrientationAware);
   const uint8_t orientation = follows ? SETTINGS.orientation : static_cast<uint8_t>(CrossPointSettings::PORTRAIT);
   if (bezelKey) {
     switch (orientation) {
@@ -453,8 +452,7 @@ bool MappedInputManager::mapButton(const Button button, bool (HalGPIO::*fn)(uint
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
   // On a book page each bezel key and each volume key plays one of the four
   // roles, and a role answers for every key that plays it.
-  const bool role =
-      button == Button::Left || button == Button::Right || button == Button::Up || button == Button::Down;
+  const bool role = button == Button::Left || button == Button::Right || button == Button::Up || button == Button::Down;
   if (bezelAsFront && role) {
     bool event = (button == Button::Left || button == Button::Right) && frontEvent();
     for (const ButtonIndex physical : {HalGPIO::BTN_UP, HalGPIO::BTN_DOWN}) {

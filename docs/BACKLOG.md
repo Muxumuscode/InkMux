@@ -64,7 +64,7 @@ Open questions and checks:
 **For other InkMux users** (not a priority): an "assistant provider" setting (the owner's service, any OpenAI-compatible
 endpoint such as OpenRouter, or a webhook), a small reference proxy so the device holds only a revocable token, a local reading
 journal on the SD card for memory without any service, off by default with a clear notice that page text leaves the device.
-Voice only on boards with a microphone (the Metalio E-Ink 4 Plus is a candidate; check its specs).
+Voice only on boards with a microphone: the Metalio E-Ink 4 Plus (section 7).
 
 ### MiniMux for anyone: an OpenRouter key instead of the brain (built 2026-12-24, not yet run on an X4)
 
@@ -237,6 +237,54 @@ Ranked by usefulness per KB of flash. [checked 2026-12-24: none of these has cod
 Dropped: highlight-based ideas (a highlight quote sleep screen, highlights export), because the owner does not highlight. USB
 Drive mode on the T5 (it cost 44 KB of internal RAM and long chapters failed).
 Dropped by the owner 2026-12-26: Sajin Genzo photos as sleep screens, and the Bitcoin risk number on the sleep screen.
+
+## 7. InkMux on the Metalio E-Ink 4 Plus (started 2026-12-27)
+
+The owner's reader is on its way (early or mid January). The plan, asked for by the owner: InkMux on it, with spoken
+questions, web search by voice, and text to speech. It is a different machine from the plain Metalio E-Ink 4: ESP32-S31,
+16 MB flash and PSRAM, 1216x684 with 16 grays, touch, volume and bezel keys, and a microphone and speaker behind a
+Bluetooth audio chip. `docs/metalio-eink4-plus.md` has the details, from the port InkMux took over.
+
+**Built, not run on a reader:**
+1. The port: [glaucon1984/crossink-xray](https://github.com/glaucon1984/crossink-xray) (MIT), CrossInk 2.1.0 like InkMux, in
+   daily use on its author's reader. Builds: `metalio_eink4_plus` (public) and `metalio-prime` (the owner's). It needs its
+   own PlatformIO folder, apart from the T5's.
+2. MiniMux by voice (`src/minimux/Voice.h`): *Ask by voice* in Ask MiniMux, in a book and on Home. It records up to 15
+   seconds, sends the recording with the page, shows the answer and says it. *Ask more* goes on by voice. Settings >
+   MiniMux > Speak Answers. On InkMux Prime the brain answers, and searches the web when a question needs it; on an
+   OpenRouter key the model hears the recording itself, without web search.
+
+3. **Dictation** (asked for by the owner, 2026-12-27: typing on e-paper is slow): *Speak* above the keys on every text
+   keyboard, not on password or web address fields. What was heard goes into the field. Needs Wi-Fi.
+4. **Talking to MiniMux with one press** (same day): the Ask MiniMux shortcut starts listening, from a book or Home, and
+   holding Select in a book does the same. Settings > MiniMux > MiniMux Key puts the menu back.
+5. **Books read aloud, with both voices** (the owner's decision, 2026-12-27: mostly used without Wi-Fi, and there must always
+   be a voice): More > Read Aloud (`src/tts`). Online: MiniMux's natural voice, about $0.99 per million characters on an
+   OpenRouter key, roughly $0.50 for a novel. Offline: a voice on the reader, free, plainer, English only, from Zentalio
+   (mikstraz/Zentalio). Settings > MiniMux > Reading Voice: Automatic (online with Wi-Fi, else offline, changing over in
+   the middle of a page), On the Reader, MiniMux. The page turns by itself; Select pauses, Back or a page turn stops.
+   Zentalio keeps the offline voice in flash and gives up the second firmware slot for it. InkMux reads it from the SD
+   card, so updates over Wi-Fi stay: `scripts/metalio/get_offline_voice.py E:\` puts the 8.5 MB there.
+
+**When the reader arrives, in this order:**
+1. **Before anything else, copy its whole flash twice and compare** (about 25 minutes each). No factory image is published, and
+   the copy is the only way back. It holds the Wi-Fi password, so it is private: never in a repository.
+2. Write down the exact variant (with or without 4G) and the factory firmware version.
+3. Flash the full InkMux image, then check the screen, touch, every key, the light, sleep and wake, the SD card, a book.
+4. Voice: the log says how loud the recording was (`VOICE`), and how long until the first sound. Set the volume by ear.
+   The SDK's audio driver for this reader has only been tested on a computer, so expect to fix something here.
+   Then Read Aloud: with Wi-Fi, without it, and turning Wi-Fi off in the middle of a page. Watch for gaps between
+   sentences offline: the voice files come from the SD card, which nobody has timed.
+5. Then the update over Wi-Fi and the Bugout cards.
+
+**Still to build:**
+- Reading aloud: mark the sentence being read; a Spanish offline voice (the one there is speaks English only); a Read aloud
+  button on Home; put the voice files on the card from the reader itself.
+- Web search for spoken and typed questions on an OpenRouter key.
+- Font, hyphenation and language downloads made for this screen: the port takes them from its author's repository. InkMux
+  leaves that out until it has its own copies.
+- A CI build for the Metalio, and its files in the release.
+- Newer panel and touch fixes in FreeInk SDK's main branch (four files clash with the port's; compare on the reader).
 
 ## Done (for reference)
 

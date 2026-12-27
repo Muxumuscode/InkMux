@@ -32,6 +32,7 @@
 #include "FilenameFontSystem.h"
 #include "FontSelectionActivity.h"
 #include "HyphenationManagerActivity.h"
+#include "InkMuxBuild.h"
 #include "activities/home/FileBrowserActivity.h"
 #include "util/PluginEvents.h"
 #if CROSSINK_SCALABLE_FONTS
@@ -1665,7 +1666,7 @@ void SettingsActivity::toggleCurrentSetting() {
         break;
       }
       case SettingAction::BatteryInfo: {
-#if defined(FREEINK_DEVICE_LILYGO) && FREEINK_DEVICE_LILYGO
+#if INKMUX_DEVICE
         auto battery = makeUniqueNoThrow<BatteryInfoActivity>(renderer, mappedInput);
         if (!battery) {
           LOG_ERR("SET", "OOM: Battery activity");

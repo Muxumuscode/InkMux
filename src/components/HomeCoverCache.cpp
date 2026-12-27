@@ -62,8 +62,8 @@ void HomeCoverCache::store(const fui::Rect rect, const size_t index) {
   }
   if (needed > 0 && needed <= cached.bytes) {
     cached.rect = rect;
-    cached.valid = renderer.copyRegionToBuffer(rect.x, rect.y, rect.width, rect.height, &coverCache[cached.offset],
-                                               cached.bytes);
+    cached.valid =
+        renderer.copyRegionToBuffer(rect.x, rect.y, rect.width, rect.height, &coverCache[cached.offset], cached.bytes);
   }
 }
 

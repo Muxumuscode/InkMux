@@ -9,6 +9,12 @@ Support for the Metalio E-Ink 4 Plus: ESP32-S31, 16 MB flash, 16 MB PSRAM, a 4.7
 
 This is **not** the Metalio E-Ink 4 (ESP32-S3, 800×480). The two share a name and nothing else, and a build for one does not run on the other.
 
+> **InkMux:** this page came with the port InkMux took over from
+> [glaucon1984/crossink-xray](https://github.com/glaucon1984/crossink-xray) on 2026-12-27. "This port", "this build" and
+> "the one reader" below are its author's. In InkMux, updates come from InkMux's own releases, versions are numbered like
+> the T5's, fonts, hyphenation packs and languages are not downloaded from the author's branch, and MiniMux works by voice.
+> InkMux has **not run on this reader yet**: see section 7 of [the backlog](BACKLOG.md).
+
 ## Where it comes from
 
 The board support is CrossPoint Reader's unmerged `feat-metalio-eink4plus` branch (its pull request 4277) and the FreeInk SDK revision that branch pins (the SDK's pull request 166), re-applied by hand to CrossInk. CrossPoint's authors tried their branch on a physical unit.

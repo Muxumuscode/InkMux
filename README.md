@@ -32,7 +32,7 @@ release is merged in (currently based on CrossInk v2.1.0).
 
 | | CrossInk | InkMux |
 |---|---|---|
-| Devices | Xteink X3/X4 family, Seeed Sticky, EEGO A4, BOOX Picco | The same, plus the **LilyGo T5-4.7 S3 Pro Lite** (the main target) |
+| Devices | Xteink X3/X4 family, Seeed Sticky, EEGO A4, BOOX Picco | The same, plus the **LilyGo T5-4.7 S3 Pro Lite** (the main target) and the Metalio E-Ink 4 Plus (built, not yet tried on a reader) |
 | Reading companion | None | **MiniMux**: ask about the page, the story so far, who's who, a *Previously* page |
 | Book ratings | None | Rate a book (*Loved it* to *Didn't finish it*), hearts in the Library, "where did you read it?" when marking a book finished |
 | Reading Stats | Device and all-device stats | Adds a **Year in Reading** page |
@@ -132,6 +132,10 @@ InkMux is a thin layer on top of a lot of other people's work. Thank you to:
 - The **[FreeInk SDK](https://github.com/Free-Ink/freeink-sdk)** contributors, for the T5 S3 board support, display driver, and hardware layer.
 - **[ShallowGreen123](https://github.com/ShallowGreen123/t5s3-reader)** for the T5 S3 reference port the SDK's board support follows.
 - **[LovyanGFX](https://github.com/lovyan03/LovyanGFX)** and **[M5Stack's M5GFX](https://github.com/m5stack/M5GFX)**, which drive the T5's parallel e-paper panel.
+- **[mikstraz](https://github.com/mikstraz/Zentalio)** for reading aloud on the Metalio E-Ink 4 Plus (Zentalio, MIT), with **NanoVoice.cpp**, **Inflect
+  Atom** and **ggml**; see `licenses/read-aloud.txt`.
+- **[glaucon1984](https://github.com/glaucon1984/crossink-xray)** for the port to the Metalio E-Ink 4 Plus and the X-Ray cards, **CrossPoint Reader**'s
+  Metalio contributors before it, and **[CloudZao](https://github.com/CloudZao/Metalio-E-INK4-Plus)** for publishing the reader's own firmware.
 - **[LILYGO](https://github.com/Xinyuan-LilyGO)** for the T5 S3 hardware and its published schematics and examples.
 
 InkMux keeps CrossInk's MIT license.

@@ -454,6 +454,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_SELECT_CHAPTER = 27,
     LONG_MENU_ROTATE_FLIP = 28,
     LONG_MENU_TOGGLE_PAGE_TURN_GESTURES = 29,
+    LONG_MENU_ASK_MINIMUX = 30,  // InkMux
     LONG_PRESS_MENU_ACTION_COUNT
   };
 
@@ -686,6 +687,22 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   enum MINIMUX_LANGUAGE : uint8_t { MINIMUX_LANG_AUTO = 0, MINIMUX_LANG_EN, MINIMUX_LANG_ES, MINIMUX_LANGUAGE_COUNT };
   uint8_t minimuxLanguage = MINIMUX_LANG_AUTO;  // Auto: the setup file's "lang"
   uint8_t minimuxShowCost = 1;                  // the cost line under online answers
+  // Readers with a speaker (minimux/Voice.h): which answers are spoken as well as shown.
+  enum MINIMUX_SPEAK : uint8_t {
+    MINIMUX_SPEAK_OFF = 0,
+    MINIMUX_SPEAK_VOICE,
+    MINIMUX_SPEAK_ALWAYS,
+    MINIMUX_SPEAK_COUNT
+  };
+  uint8_t minimuxSpeak = MINIMUX_SPEAK_VOICE;
+  // Reading aloud (tts/ReadAloud.h). The numbers are tts::Engine, tts::Voice and tts::Speed.
+  uint8_t readAloudEngine = 0;
+  uint8_t readAloudVoice = 0;
+  uint8_t readAloudSpeed = 1;
+  uint8_t speechVolume = 70;  // answers and books
+  // What the Ask MiniMux shortcut opens on a reader with a microphone: it listens straight away, or the menu.
+  enum MINIMUX_SHORTCUT : uint8_t { MINIMUX_SHORTCUT_LISTEN = 0, MINIMUX_SHORTCUT_MENU, MINIMUX_SHORTCUT_COUNT };
+  uint8_t minimuxShortcut = MINIMUX_SHORTCUT_LISTEN;
   // MiniMux on an OpenRouter key (minimux/Direct.h): the model, unless Other Model is set on the web page.
   enum MINIMUX_MODEL : uint8_t { MINIMUX_MODEL_LITE = 0, MINIMUX_MODEL_SMARTER, MINIMUX_MODEL_COUNT };
   uint8_t minimuxModel = MINIMUX_MODEL_LITE;
@@ -805,7 +822,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t imageRendering = IMAGES_DISPLAY;
   uint8_t imageGrayscale = 1;
   // Long-press Confirm (menu button) quick action in reader (0 = off)
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t longPressMenuAction = LONG_MENU_ASK_MINIMUX;  // InkMux: hold Select to talk to MiniMux
+#else
   uint8_t longPressMenuAction = LONG_MENU_OFF;
+#endif
   // Long-press Back quick action in reader (defaults to the historical file browser shortcut)
   uint8_t longPressBackAction = LONG_MENU_FILE_BROWSER;
   // Five reusable reader commands and their single owning shortcut. Keep these

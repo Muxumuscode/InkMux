@@ -39,9 +39,7 @@ struct SleepRequest {
   bool isPreparationRestart() const { return trigger == SleepTrigger::PreparationRestart; }
   // A start made only to prepare books: nobody put the reader to sleep in it.
   bool startedOnlyToPrepare() const { return isCableBoot() || isPreparationRestart(); }
-  bool allowsTimeoutQuickResume() const {
-    return trigger == SleepTrigger::Timeout || hasSavedPage || sleptOnTimeout;
-  }
+  bool allowsTimeoutQuickResume() const { return trigger == SleepTrigger::Timeout || hasSavedPage || sleptOnTimeout; }
 };
 
 struct SleepSyncBook {

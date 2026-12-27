@@ -53,13 +53,11 @@
 #include "BookStatsActivity.h"
 #include "BookStatsTracking.h"
 #include "ClipSelectionActivity.h"
-#include "InkMuxBuild.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryWordSelectActivity.h"
 #include "EpubGrayscale.h"
-#include "HapticFeedback.h"
 #include "EpubReaderBookmarkListActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
 #include "EpubReaderClippingListActivity.h"
@@ -69,7 +67,9 @@
 #include "EpubReaderPercentSelectionActivity.h"
 #include "EpubReaderUtils.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "HyphenationPackStore.h"
+#include "InkMuxBuild.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
 #include "LookedUpWordsActivity.h"
@@ -93,6 +93,7 @@
 #include "WordRef.h"
 #include "activities/home/RecentBookProgress.h"
 #include "activities/network/AskMiniActivity.h"
+#include "activities/network/VoiceQuestionActivity.h"
 #include "activities/reader/ControlsOptionsActivity.h"
 #include "activities/settings/HyphenationManagerActivity.h"
 #include "activities/settings/StatusBarSettingsActivity.h"
@@ -2912,6 +2913,7 @@ void EpubReaderActivity::updateRecentBookEntry() const {
 }
 
 void EpubReaderActivity::onExit() {
+  stopReadAloud();
   // A lookup screen torn down with the reader never reports back to clear this.
   xray::clearActiveBook();
   flushFirstOpenRecents();
@@ -3433,7 +3435,8 @@ bool EpubReaderActivity::idlePrepareNextPage() {
     renderer.setRenderMode(pass.mode);
     renderer.beginStripTarget(pass.target, 0, renderer.getDisplayHeight());
     renderer.clearScreen(bw ? ReaderUtils::readerBackgroundColor() : 0x00);
-    drawn = page->renderText(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack, inputPending, this);
+    drawn =
+        page->renderText(renderer, fontId, layout.marginLeft, layout.marginTop, foregroundBlack, inputPending, this);
     if (drawn) {
       if (bw) ruling.drawPage(renderer, *page, fontId, layout.marginTop);
       drawPublisherPageMarkers(renderer, *page, layout.marginTop, contentBottom, foregroundBlack);
@@ -4259,6 +4262,11 @@ void EpubReaderActivity::loop() {
   if (!atEndOfBook && replayDeferredFootnoteTap()) return;
 #endif
 
+#if INKMUX_VOICE
+  if (atEndOfBook) stopReadAloud();
+  if (readAloudActive && updateReadAloud()) return;
+#endif
+
   if (automaticPageTurnActive && !endOfBookMenuOpen) {
     if (confirmReleased || (!touch.prev && !touch.next && wasBackReleased()) ||
         ReaderUtils::isTouchMenuGesture(mappedInput)) {
@@ -4774,6 +4782,7 @@ std::unique_ptr<Page> EpubReaderActivity::reloadDictionaryLookupPageCallback(voi
 }
 
 void EpubReaderActivity::openAskMini() {
+  silenceReadAloud();
   if (!epub || !AskMini::isConfigured()) {
     drawToast(renderer, tr(STR_ASK_MINI_NOT_SET_UP));
     delay(1800);
@@ -4783,9 +4792,11 @@ void EpubReaderActivity::openAskMini() {
   // Row 0 is the story so far (offline); rows 1-3 are the minimux::Preset values after None; then the keyboard.
   static constexpr uint8_t STORY_ROW = 0;
   static constexpr uint8_t TYPE_ROW = 4;
-  static constexpr uint8_t RATE_ROW = 5;
+  // On a reader with a microphone "Ask by voice" comes after the keyboard.
+  static constexpr uint8_t VOICE_ROW = 5;
+  static constexpr uint8_t RATE_ROW = minimux::Voice::kAvailable ? 6 : 5;
   std::vector<std::string> options;
-  options.reserve(6);
+  options.reserve(7);
   {
     // A book MiniMux has not read yet offers to catch up instead (minimux/StoryMemory.h CatchUp).
     minimux::StoryMemory::Story story;
@@ -4797,6 +4808,7 @@ void EpubReaderActivity::openAskMini() {
   options.emplace_back(tr(STR_ASK_MINI_EXPLAIN));
   options.emplace_back(tr(STR_ASK_MINI_CHARACTERS));
   options.emplace_back(tr(STR_ASK_MINI_TYPE));
+  if (minimux::Voice::kAvailable) options.emplace_back(tr(STR_ASK_VOICE));
   options.emplace_back(tr(STR_RATE_THIS_BOOK));
   auto picker = makeUniqueNoThrow<OptionSelectionActivity>(renderer, mappedInput, "AskMini", StrId::STR_ASK_MINI,
                                                            options, 0, true, mappedInput.hasTouchHardware());
@@ -4809,6 +4821,10 @@ void EpubReaderActivity::openAskMini() {
     const auto* choice = result.isCancelled ? nullptr : std::get_if<OptionSelectionResult>(&result.data);
     if (choice && choice->index == RATE_ROW) {
       openRateBook();
+      return;
+    }
+    if (choice && minimux::Voice::kAvailable && choice->index == VOICE_ROW) {
+      askMiniByVoice();
       return;
     }
     if (choice && choice->index == STORY_ROW) {
@@ -4848,6 +4864,164 @@ void EpubReaderActivity::openAskMini() {
       }
       sendAskMini(static_cast<uint8_t>(minimux::Preset::None), text->text, text->text);
     });
+  });
+}
+
+#if INKMUX_VOICE
+void EpubReaderActivity::startReadAloud() {
+  if (!epub || !section || readAloudActive) return;
+  automaticPageTurnActive = false;
+  std::string language = epub->getLanguage().substr(0, 2);
+  for (char& c : language) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+  drawToast(renderer, tr(STR_READ_ALOUD_PREPARING));
+  if (!tts::readAloud.start(static_cast<tts::Voice>(SETTINGS.readAloudVoice), SETTINGS.speechVolume,
+                            static_cast<tts::Speed>(SETTINGS.readAloudSpeed),
+                            static_cast<tts::Engine>(SETTINGS.readAloudEngine), language == "es")) {
+    drawToast(renderer, tr(STR_READ_ALOUD_FAILED));
+    delay(1500);
+    requestUpdate();
+    return;
+  }
+  tts::readAloud.setPaused(false);
+  readAloudText = tts::SpeechTextBuilder();
+  readAloudHeard = false;
+  readAloudSpine = currentSpineIndex;
+  readAloudNextPage = readAloudShownPage = section->currentPage;
+  readAloudActive = true;
+}
+
+void EpubReaderActivity::stopReadAloud() {
+  if (!readAloudActive) return;
+  readAloudActive = false;
+  tts::readAloud.stop();
+}
+
+// The microphone and the speaker are one chip: MiniMux may use it only once the worker has let go of it.
+void EpubReaderActivity::silenceReadAloud() {
+  stopReadAloud();
+  if (!tts::readAloud.isIdle()) tts::readAloud.shutdown(3000);
+}
+
+bool EpubReaderActivity::updateReadAloud() {
+  if (tts::readAloud.hasFailed()) {
+    const auto failure = tts::readAloud.failure();
+    stopReadAloud();
+    drawToast(renderer, failure == tts::Failure::NoVoiceFiles         ? tr(STR_READ_ALOUD_NO_FILES)
+                        : failure == tts::Failure::OfflineEnglishOnly ? tr(STR_READ_ALOUD_ENGLISH_ONLY)
+                        : failure == tts::Failure::NoWifi             ? tr(STR_READ_ALOUD_NO_WIFI)
+                                                                      : tr(STR_READ_ALOUD_FAILED));
+    delay(2500);
+    requestUpdate();
+    return true;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    stopReadAloud();
+    requestUpdate();
+    return true;
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || ReaderUtils::isTouchMenuGesture(mappedInput)) {
+    const bool pause = !tts::readAloud.isPaused();
+    tts::readAloud.setPaused(pause);
+    if (pause) {
+      drawToast(renderer, tr(STR_READ_ALOUD_PAUSED));
+    } else {
+      requestUpdate();
+    }
+    return true;
+  }
+  RenderLock lock(*this, RenderLock::Mode::Try);
+  if (!lock.ownsLock() || !section) return false;  // a page is being drawn, or the next chapter is loading
+  if (section->pageCount == 0) return false;
+  if (currentSpineIndex != readAloudSpine) {
+    // The voice finished the chapter and pageTurn() went on to the next one; anything else was the reader's own move.
+    if (currentSpineIndex < readAloudSpine || section->currentPage != 0 || tts::readAloud.pagesPending() != 0) {
+      stopReadAloud();
+      return false;
+    }
+    readAloudSpine = currentSpineIndex;
+    readAloudNextPage = readAloudShownPage = 0;
+    readAloudText.startSection();
+  } else if (section->currentPage != readAloudShownPage) {
+    stopReadAloud();
+    return false;
+  }
+  if (!readAloudHeard && tts::readAloud.hasSpoken()) {
+    readAloudHeard = true;
+    requestUpdate();  // takes the notice away
+  }
+  if (tts::readAloud.takeFinishedPage()) {
+    readAloudShownPage = section->currentPage + 1;
+    pageTurn(lock, true, "auto");
+    return true;
+  }
+  queueReadAloudPages(lock);
+  return false;
+}
+
+// Keeps two pages with the voice. The next chapter follows once the reader has turned to it.
+void EpubReaderActivity::queueReadAloudPages(RenderLock&) {
+  while (tts::readAloud.pagesPending() < tts::ReadAloud::MAX_PENDING_PAGES &&
+         readAloudNextPage < static_cast<int>(section->pageCount)) {
+    const std::unique_ptr<Page> page = section->loadPage(readAloudNextPage);
+    if (!page) return;  // again on the next pass
+    int previousX = INT_MAX / 2;
+    int previousY = INT_MAX / 2;
+    for (const auto& element : page->elements) {
+      if (element->getTag() == TAG_PageDropCap) {
+        readAloudText.addInitial(static_cast<const PageDropCap&>(*element).getText());
+        continue;
+      }
+      if (element->getTag() != TAG_PageLine) continue;  // tables and pictures are not read
+      const auto& block = static_cast<const PageLine&>(*element).getBlock();
+      if (!block || !block->valid()) continue;
+      const int lineX = element->xPos + (block->wordCount() != 0 ? block->wordXpos(0) : 0);
+      const int lineHeight = renderer.getLineHeight(SETTINGS.getReaderFontId());
+      // The page does not say where paragraphs begin. A gap above a line, an indented line or an em space does; a
+      // paragraph missed only costs a pause, since most of them end with a full stop.
+      const bool startsParagraph = element->yPos > previousY + lineHeight * 7 / 4 || lineX > previousX + lineHeight / 2;
+      previousY = element->yPos;
+      previousX = lineX;
+      for (uint16_t i = 0; i < block->wordCount(); ++i) {
+        const auto range = block->wordSourceRange(i);
+        const bool newParagraph = i == 0 && (startsParagraph || hasEmSpacePrefix(block->wordText(0)));
+        readAloudText.addWord(std::string_view(block->wordText(i), block->wordTextLen(i)), range.start, range.end,
+                              newParagraph, block->wordEndsWithInsertedHyphen(i));
+      }
+    }
+    const bool chapterEnd = !section->isBuilding() && !section->isPartial() &&
+                            readAloudNextPage + 1 >= static_cast<int>(section->pageCount);
+    tts::readAloud.queuePage(readAloudText.take(), chapterEnd);
+    ++readAloudNextPage;
+  }
+}
+#else
+void EpubReaderActivity::startReadAloud() {}
+void EpubReaderActivity::stopReadAloud() {}
+void EpubReaderActivity::silenceReadAloud() {}
+#endif
+
+void EpubReaderActivity::askMiniShortcut() {
+  if (minimux::Voice::kAvailable && SETTINGS.minimuxShortcut == CrossPointSettings::MINIMUX_SHORTCUT_LISTEN && epub &&
+      AskMini::isConfigured()) {
+    askMiniByVoice();
+  } else {
+    openAskMini();
+  }
+}
+
+void EpubReaderActivity::askMiniByVoice() {
+  silenceReadAloud();
+  auto listen = makeUniqueNoThrow<VoiceQuestionActivity>(renderer, mappedInput);
+  if (!listen) {
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(listen), [this](const ActivityResult& result) {
+    if (result.isCancelled || !std::holds_alternative<MenuResult>(result.data)) {
+      requestUpdate();
+      return;
+    }
+    sendAskMini(static_cast<uint8_t>(minimux::Preset::None), std::string(), tr(STR_ASK_VOICE_LABEL), true);
   });
 }
 
@@ -4968,7 +5142,8 @@ void EpubReaderActivity::startStorySync() {
   activityManager.replaceActivity(std::move(handoff));
 }
 
-void EpubReaderActivity::sendAskMini(const uint8_t preset, const std::string& typed, const std::string& label) {
+void EpubReaderActivity::sendAskMini(const uint8_t preset, const std::string& typed, const std::string& label,
+                                     const bool spoken) {
   // The answer screen uses this book's look (per-book settings are active while it is open).
   if (!AskMini::saveLook(AskMini::currentLook())) LOG_ERR("ASK", "Could not keep the book look");
   AskMini::Config config;
@@ -4995,7 +5170,7 @@ void EpubReaderActivity::sendAskMini(const uint8_t preset, const std::string& ty
   LOG_INF("ASK", "preset=%u typed=%u passage=%u progress=%d free=%u", preset, static_cast<unsigned>(typed.size()),
           static_cast<unsigned>(reading.passage.size()), reading.progress, ESP.getFreeHeap());
 
-  const bool saved = AskMini::saveRequest(question, &reading, label);
+  const bool saved = AskMini::saveRequest(question, &reading, label, spoken);
   // Free the passage before the restart path allocates anything.
   reading.passage.clear();
   reading.passage.shrink_to_fit();
@@ -5615,6 +5790,9 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuAction action, const 
     }
     case EpubReaderMenuAction::ASK_MINI:
       openAskMini();
+      break;
+    case EpubReaderMenuAction::READ_ALOUD:
+      startReadAloud();
       break;
     case EpubReaderMenuAction::NEARBY_POSITION_SYNC: {
       const int currentPage = section ? section->currentPage : nextPageNumber;
@@ -6637,6 +6815,12 @@ void EpubReaderActivity::executeReaderQuickAction(CrossPointSettings::LONG_PRESS
       applyOrientation(ReaderUtils::flippedOrientation(SETTINGS.orientation));
       requestUpdate();
       break;
+#if INKMUX_DEVICE
+    case CrossPointSettings::LONG_MENU_ASK_MINIMUX:
+      mappedInput.suppressNextConfirmRelease();
+      askMiniShortcut();
+      break;
+#endif
     case CrossPointSettings::LONG_MENU_TOGGLE_PAGE_TURN_GESTURES:
       handleGlobalPowerButtonAction(CrossPointSettings::TOGGLE_PAGE_TURN_GESTURES);
       break;
@@ -6750,7 +6934,7 @@ bool EpubReaderActivity::handleShortcutAction(const uint8_t rawAction) {
       return true;
 #if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
-      openAskMini();
+      askMiniShortcut();
       return true;
 #endif
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
@@ -6854,7 +7038,7 @@ bool EpubReaderActivity::handleShortcutAction(const CrossPointSettings::SHORT_PW
       return true;
 #if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
-      openAskMini();
+      askMiniShortcut();
       return true;
 #endif
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
@@ -7072,7 +7256,7 @@ bool EpubReaderActivity::executeShortPowerButtonAction() {
 #if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
       mappedInput.suppressNextPowerConfirmRelease();
-      openAskMini();
+      askMiniShortcut();
       return true;
 #endif
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
@@ -7201,7 +7385,7 @@ bool EpubReaderActivity::executeLongPowerButtonAction() {
 #if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
       mappedInput.suppressNextPowerConfirmRelease();
-      openAskMini();
+      askMiniShortcut();
       return true;
 #endif
     case CrossPointSettings::SHORT_PWRBTN::LOOKUP_WORD:
@@ -9640,9 +9824,8 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int fo
   if (darkImageGrayscale) return displayMonochromePage();
   const bool needsAnyGrayscale = needsTextGrayscale || needsImageGrayscale;
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
-  if (usePreparedPage &&
-      ReaderUtils::displayPreparedGrayscale(renderer, pagesUntilFullRefresh, preparedPage->lsb.get(),
-                                            preparedPage->msb.get(), preparedPage->frameAhead)) {
+  if (usePreparedPage && ReaderUtils::displayPreparedGrayscale(renderer, pagesUntilFullRefresh, preparedPage->lsb.get(),
+                                                               preparedPage->msb.get(), preparedPage->frameAhead)) {
     presentedPageUsesGrayscale = true;
     return true;
   }
@@ -10623,8 +10806,8 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
   const auto refused = [&](const char* why, const int spine = -1) {
     if (!options.isCancellationRequested()) {
       const auto heap = MemoryBudget::snapshot();
-      LOG_INF("CHG", "Refused %s at chapter %d (%s): internal free=%u max=%u", path.c_str(), spine, why,
-              heap.freeHeap, heap.maxAllocHeap);
+      LOG_INF("CHG", "Refused %s at chapter %d (%s): internal free=%u max=%u", path.c_str(), spine, why, heap.freeHeap,
+              heap.maxAllocHeap);
     }
     return false;
   };
@@ -10729,9 +10912,9 @@ bool EpubReaderActivity::prepareBookWhileCharging(const std::string& path, GfxRe
         return false;
       }
       if (!chapter->buildSomeMore(0, /*singleParseStep=*/true))
-        return refused(chapter->lastBuildLayoutAbortedForLowMemory() ? "chapter build failed, low memory"
-                                                                     : "chapter build failed",
-                       spine);
+        return refused(
+            chapter->lastBuildLayoutAbortedForLowMemory() ? "chapter build failed, low memory" : "chapter build failed",
+            spine);
     }
     if (chapter->lastBuildImagesWereSuppressed()) {
       // A picture did not fit in memory, and the chapter was written without it and
