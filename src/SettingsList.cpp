@@ -177,7 +177,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   add(SettingInfo::Toggle(StrId::STR_MINIMUX_SHOW_COST, &CrossPointSettings::minimuxShowCost, "minimuxShowCost",
                           StrId::STR_CAT_MINIMUX));
   add(SettingInfo::Enum(StrId::STR_MINIMUX_MODEL, &CrossPointSettings::minimuxModel,
-                        {StrId::STR_MINIMUX_MODEL_LITE, StrId::STR_MINIMUX_MODEL_FLASH}, "minimuxModel",
+                        {StrId::STR_MINIMUX_MODEL_LITE, StrId::STR_MINIMUX_MODEL_SMARTER}, "minimuxModel",
                         StrId::STR_CAT_MINIMUX));
   // The key and Other Model are typed on the web settings page, never on the device (buildMiniMuxSettingsList).
   // The key is write-only there: the page gets "" and whether one is set (CrossPointWebServer).

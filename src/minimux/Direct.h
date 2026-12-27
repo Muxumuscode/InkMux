@@ -23,8 +23,9 @@ namespace minimux::Direct {
 constexpr char KEY_PATH[] = "/.crossmux/openrouter.json";     // {"key": "sk-or-...", "model": "<other model id>"}
 constexpr char SPEND_PATH[] = "/.crossmux/spend.json";        // what the key spent from this device, by day and month
 constexpr char RECENT_PATH[] = "/.crossmux/ask/recent.json";  // the last exchanges about one book, for follow-ups
+// The two built-in choices. When OpenRouter withdraws one, the other answers (see chat()).
 constexpr char DEFAULT_MODEL[] = "google/gemini-2.5-flash-lite";
-constexpr char FLASH_MODEL[] = "google/gemini-2.5-flash";
+constexpr char SMARTER_MODEL[] = "google/gemini-3.1-flash-lite";
 
 std::string key();  // empty when none is set
 bool hasKey();

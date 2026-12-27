@@ -231,13 +231,20 @@ void setOtherModel(const std::string& value) { setKeyFileValue("model", trimmed(
 std::string model() {
   const std::string other = otherModel();
   if (!other.empty()) return other;
-  return SETTINGS.minimuxModel == CrossPointSettings::MINIMUX_MODEL_FLASH ? FLASH_MODEL : DEFAULT_MODEL;
+  return SETTINGS.minimuxModel == CrossPointSettings::MINIMUX_MODEL_SMARTER ? SMARTER_MODEL : DEFAULT_MODEL;
 }
 
 size_t chapterBytes() { return ESP.getPsramSize() > 0 ? StoryMemory::MAX_CHAPTER_BYTES : 20000; }
 
-Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std::string& user, const int maxTokens,
-           const uint32_t timeoutMs, const bool json, const std::string* history, const size_t historyCount) {
+namespace {
+// OpenRouter's answer for a model it no longer has: 404, or 400 "... is not a valid model ID".
+bool modelGone(const Reply& reply) {
+  return reply.status == 404 || (reply.status == 400 && reply.error.find("model ID") != std::string::npos);
+}
+
+Reply chatWith(freeink::SecureHttpClient& http, const std::string& modelId, const std::string& system,
+               const std::string& user, const int maxTokens, const uint32_t timeoutMs, const bool json,
+               const std::string* history, const size_t historyCount) {
   Reply reply;
   const std::string k = key();
   if (k.empty()) {
@@ -262,7 +269,7 @@ Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std
   std::string body;
   body.reserve(system.size() + user.size() + 512);
   body += "{\"model\":";
-  minimux::appendJsonString(body, model());
+  minimux::appendJsonString(body, modelId);
   body += ",\"max_tokens\":" + std::to_string(maxTokens) + ",\"temperature\":0.3,\"usage\":{\"include\":true}";
   if (json) body += ",\"response_format\":{\"type\":\"json_object\"}";
   body += ",\"messages\":[{\"role\":\"system\",\"content\":";
@@ -284,7 +291,7 @@ Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std
   body.shrink_to_fit();
   std::string raw = http.getString();
   if (reply.status <= 0) http.end();  // never reuse a connection that failed
-  LOG_INF("MMX", "OpenRouter %s: %u bytes -> HTTP %d, %u bytes in %lu ms (free=%u)", model().c_str(),
+  LOG_INF("MMX", "OpenRouter %s: %u bytes -> HTTP %d, %u bytes in %lu ms (free=%u)", modelId.c_str(),
           static_cast<unsigned>(sent), reply.status, static_cast<unsigned>(raw.size()), millis() - started,
           ESP.getFreeHeap());
 
@@ -302,6 +309,18 @@ Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std
   if (reply.status == 200 && reply.text.empty() && reply.error.empty()) reply.error = "empty reply";
   if (reply.cost > 0) addSpend(reply.cost);
   return reply;
+}
+}  // namespace
+
+Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std::string& user, const int maxTokens,
+           const uint32_t timeoutMs, const bool json, const std::string* history, const size_t historyCount) {
+  const std::string chosen = model();
+  Reply reply = chatWith(http, chosen, system, user, maxTokens, timeoutMs, json, history, historyCount);
+  // A model id the owner typed is never swapped: the error says to fix it.
+  if (!modelGone(reply) || !otherModel().empty()) return reply;
+  const char* const spare = chosen == DEFAULT_MODEL ? SMARTER_MODEL : DEFAULT_MODEL;
+  LOG_INF("MMX", "%s is gone, asking %s", chosen.c_str(), spare);
+  return chatWith(http, spare, system, user, maxTokens, timeoutMs, json, history, historyCount);
 }
 
 std::string errorText(const Reply& reply) {
