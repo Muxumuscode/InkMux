@@ -669,7 +669,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t minimuxLanguage = MINIMUX_LANG_AUTO;  // Auto: the setup file's "lang"
   uint8_t minimuxShowCost = 1;                  // the cost line under online answers
   // MiniMux on an OpenRouter key (minimux/Direct.h): the model, unless Other Model is set on the web page.
-  enum MINIMUX_MODEL : uint8_t { MINIMUX_MODEL_LITE = 0, MINIMUX_MODEL_FLASH, MINIMUX_MODEL_COUNT };
+  enum MINIMUX_MODEL : uint8_t { MINIMUX_MODEL_LITE = 0, MINIMUX_MODEL_SMARTER, MINIMUX_MODEL_COUNT };
   uint8_t minimuxModel = MINIMUX_MODEL_LITE;
   // Quarter-dBm ceiling; 0 preserves the driver's default transmit power.
   uint8_t wifiTransmitPower = 0;

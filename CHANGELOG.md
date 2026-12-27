@@ -43,6 +43,7 @@ InkMux was called CrossMux until 2026-12-24. MiniMux's library sync and ratings 
 
 ### Fixed
 
+- MiniMux with your own OpenRouter key: the *smarter* model choice works again. OpenRouter withdrew Gemini 2.5 Flash, so it is now Gemini 3.1 Flash Lite, and if a built-in model is ever withdrawn again the other one answers. *Other Model* is never changed for you.
 - Saved Wi-Fi no longer gives up after 7 seconds when the router has already accepted the reader but is slow to hand out an address; it waits up to 15 seconds instead of scanning and joining again.
 - An HTTPS request sent right after Wi-Fi connects (Ask MiniMux) no longer restarts the reader when the background clock sync is still looking up its server.
 - "Charging" is detected from the charger's input rail (the T5's BQ25896 VBUS), so it stays on when the battery is full and the cable is still in.

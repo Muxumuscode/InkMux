@@ -68,8 +68,8 @@ MiniMux needs an [OpenRouter](https://openrouter.ai) API key. Nothing else to ru
 
 **Cost.** The default model, Gemini 2.5 Flash Lite, costs less than a tenth of a cent a question and a few cents to
 read a whole novel into the story memory. *Show Cost* puts each answer's cost under it, and MiniMux Status shows
-today's and this month's spend. Settings > MiniMux > Model can switch to Gemini 2.5 Flash, and *Other Model* on the
-web page takes any OpenRouter model id.
+today's and this month's spend. Settings > MiniMux > Model can switch to Gemini 3.1 Flash Lite, and *Other Model* on the
+web page takes any OpenRouter model id. If OpenRouter withdraws one of the two built-in models, the other one answers.
 
 **Privacy.** The text before your position (about 12 KB for a question, the finished chapters for the story) goes to
 OpenRouter and the model's provider. The story memory and your answers stay on the SD card. The reader doesn't check

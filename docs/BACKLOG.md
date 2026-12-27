@@ -77,6 +77,9 @@ story call is the risk: the log line "Sleep story: Wi-Fi 1, free=... maxAlloc=..
 Steps 1-6 below are done, with these differences: the key file is separate from `minimux.json`; there is no Service
 choice (Prime with the brain file uses the brain, anything else with a key uses OpenRouter); *What should I read next?*
 sends the titles MiniMux has a memory of, not the SD library. Step 7 (the X4 test) is open.
+2026-12-27: OpenRouter withdrew Gemini 2.5 Flash; the second choice is now Gemini 3.1 Flash Lite, and a withdrawn built-in
+model hands over to the other one (`chat()` in `Direct.cpp`). A daily check outside this repo watches both names. The
+handover has not been seen with a real key.
 
 Plan as written before the build:
 
