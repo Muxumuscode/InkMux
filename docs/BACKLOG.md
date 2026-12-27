@@ -218,10 +218,7 @@ Ranked by usefulness per KB of flash. [checked 2026-12-24: none of these has cod
 - **Library collections:** shelves ("Spanish", "To read") instead of one long list.
 - **Partner progress:** with another CrossPoint-family reader on the same book, "on chapter 12 (64%)" and "Jump to their
   page", using the existing nearby sync.
-- **Grayscale photo frame** sleep mode from `/photos/`. Pairs with an export in
-  [Sajin Genzō](https://github.com/Muxumuscode/sajin-genzo) that writes photos at 540x960 in 16 grays (idea 2026-12-26).
-- **Bitcoin risk number on the sleep screen** (InkMux Prime only, idea 2026-12-26): the day's MaxMetrics score with its date,
-  fetched when the reader is already online for sleep sync. Show the date so an old number is never taken for today's.
+- **Grayscale photo frame** sleep mode from `/photos/`.
 - **E-ink-native games** in InkMux Games (sudoku, chess, minesweeper, solitaire, nonograms): no InkMux flash.
 - **Read-later articles** as an SD plugin (Wallabag, Instapaper or RSS to EPUB).
 - **BLE page-turn remote:** large (+150-250 KB for NimBLE), only if flash allows.
@@ -236,6 +233,7 @@ Ranked by usefulness per KB of flash. [checked 2026-12-24: none of these has cod
 
 Dropped: highlight-based ideas (a highlight quote sleep screen, highlights export), because the owner does not highlight. USB
 Drive mode on the T5 (it cost 44 KB of internal RAM and long chapters failed).
+Dropped by the owner 2026-12-26: Sajin Genzo photos as sleep screens, and the Bitcoin risk number on the sleep screen.
 
 ## Done (for reference)
 
