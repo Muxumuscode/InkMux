@@ -20,9 +20,6 @@ The MiniMux brain is the owner's private service; its own backlog lives with it.
      Books*, because those read the reader's own completion flag.
    - Hearts show in the Library list only, not the grid.
    - Ask MiniMux is in the EPUB reader only, not the XTC reader.
-4. **CI:** every pull request fails `build (eego_a4)` in `scripts/test_build_identity.py`: three tests pass a plain string
-   where `git_branch.py`'s `add_build_info_defines` expects a SCons node (`node.srcnode()`). `main` skips the build jobs, so
-   it looks green. Fix the test stubs (or let the middleware accept a path string) so PR checks mean something again.
 
 ## 2. MiniMux reading companion
 
@@ -158,7 +155,7 @@ sheet is unencrypted on the card, so it is opt-in with a warning to leave IDs an
 Limits: content lives on SD (the app slot is about 88% full); Kiwix ZIM files are not read on the device; on the X4 (no
 PSRAM), cards, numbers and EPUBs only; mesh texting over Bluetooth later.
 
-**Keeping the cards current (built 2026-12-26, not yet tried on the T5).** The cards are not in the firmware: the app slot is
+**Keeping the cards current (built 2026-12-26; the cable way worked on the T5 2026-12-27).** The cards are not in the firmware: the app slot is
 nearly full, and every correction would need a firmware update.
 1. **Update Cards** in the Bugout menu (`BugoutUpdateActivity`, its own network boot) reads the tag of Bugout Kit's newest
    release and gets `pack.json` and the three files at that tag, checking the server's certificate. The menu row shows the
@@ -170,7 +167,7 @@ nearly full, and every correction would need a firmware update.
 4. **Same question, same card:** the search now uses `signs`, `over` and `instead` like Bugout Kit. `test/bugout` runs every
    question of Bugout Kit's test files, English and Spanish, through the reader's own code, and tries a power cut at every
    step of the swap. CI runs it here and in Bugout Kit.
-5. **Still open:** try both ways on the T5; the first Bugout Kit release with `pack.json`; the phone app's button.
+5. **Still open:** try the Wi-Fi and SD card ways on the T5; the phone app's button.
 Bugout is now on Home in every LilyGo build, because Update Cards can get the files.
 
 Order: cards and numbers from `cards.json` and `emergency.json` copied by hand, with the Home entry and icon; the emergency
