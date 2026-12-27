@@ -131,8 +131,16 @@ class HalGPIO {
   bool wasTouchLongPress(float& nx, float& ny) const;
   void suppressTouchContact();
   bool isTouchHeldAt(float& nx, float& ny) const;
+  // Screen ownership changed (Metalio buffered touch): drop queued touch and
+  // ignore an inherited contact until it lifts. No-op on every other board.
+  void discardBufferedTouch();
+  // Capture clock of the delivered touch frame; millis() where touch is not
+  // buffered. Gesture timers fed by touch events (Home double tap) use it.
+  uint32_t touchFrameTime() const;
   unsigned long lastTouchHeldMs() const;
   bool wasSwipe(float& nxStart, float& nyStart, float& nxEnd, float& nyEnd) const;
+  // Two-finger pinch on release: scale < 1 pinched in, > 1 spread apart.
+  bool wasPinch(float& scale) const;
   bool wasTouchActivity() const;
 #else
   // Preserve instance signatures across capability builds, including pointers-to-members.
@@ -146,8 +154,28 @@ class HalGPIO {
   constexpr bool wasHomeKeyPressed() const { return false; }
   constexpr bool wasHomeKeyTapped() const { return false; }
   constexpr bool wasHomeKeyLongPressed() const { return false; }
+  constexpr void discardBufferedTouch() const {}
+  uint32_t touchFrameTime() const { return millis(); }
+  constexpr bool wasPinch(float&) const { return false; }
   // cppcheck-suppress-end functionStatic
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // True while a key or the touch panel needs sampling now: the power key or a
+  // GPIO key is down, or a touch contact is pending. Reads levels only; no
+  // input state changes. The Metalio boards' expander keys and polled touch
+  // raise no GPIO edge for InputWake, so waitForInput() polls this instead.
+  bool rawInputActive();
+#endif
+  // BTN_UP/BTN_DOWN bits held right now by the Metalio E-Ink 4 Plus's bezel
+  // page keys. Those keys arrive on the same two buttons as its volume keys,
+  // and this is what tells them apart. 0 on every other board.
+  uint8_t bezelPageKeyMask() const {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+    return inputMgr.capacitivePageButtonMask();
+#else
+    return 0;
+#endif
+  }
   void setSharedConfirmPowerShortPressEmitsPower(bool enabled);
 
 #if FREEINK_DEVICE_PICCO && !defined(SIMULATOR)

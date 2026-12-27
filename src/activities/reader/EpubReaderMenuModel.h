@@ -5,8 +5,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "InkMuxBuild.h"
-
 enum class EpubReaderMenuAction : uint8_t {
   SELECT_CHAPTER,
   FOOTNOTES,
@@ -40,6 +38,7 @@ enum class EpubReaderMenuAction : uint8_t {
   RESET_BOOK_READER_SETTINGS,
   SET_BOOK_READER_SETTINGS_AS_DEFAULT,
   ASK_MINI,  // InkMux; appended because menu actions cross restarts as numbers
+  READ_ALOUD,
 };
 
 enum class ReaderDrawerTab : uint8_t { Font = 0, Layout = 1, More = 2, Location = 3, Settings = 4, Count };
@@ -162,6 +161,7 @@ enum class ReaderDrawerCatalogItem : uint8_t {
   BookWordHoldAction,
   SetBookReaderSettingsAsDefault,
   AskMini,
+  ReadAloud,
 };
 
 struct ReaderDrawerAvailability {
@@ -175,7 +175,8 @@ struct ReaderDrawerAvailability {
   bool globalStatsEnabled = true;
   bool bookStatsEnabled = true;
   bool hasBookReaderOverrides = false;
-  bool askMini = false;  // MiniMux is set up: the brain (InkMux Prime) or an OpenRouter key (minimux/Direct.h)
+  bool askMini = false;    // MiniMux is set up: the brain (InkMux Prime) or an OpenRouter key (minimux/Direct.h)
+  bool readAloud = false;  // the reader has a speaker (tts/ReadAloud.h)
 };
 
 struct ReaderDrawerTabCatalog {
@@ -218,6 +219,7 @@ constexpr ReaderDrawerCatalog makeReaderDrawerCatalog(const ReaderDrawerAvailabi
 
   auto& more = catalog[static_cast<size_t>(ReaderDrawerTab::More)];
   if (available.askMini) more.add(ReaderDrawerCatalogItem::AskMini);  // MiniMux reading companion
+  if (available.readAloud) more.add(ReaderDrawerCatalogItem::ReadAloud);
   if (available.hasDictionary) {
     more.add(ReaderDrawerCatalogItem::Lookup);
     more.add(ReaderDrawerCatalogItem::LookupHistory);

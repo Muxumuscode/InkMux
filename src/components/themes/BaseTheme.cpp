@@ -40,6 +40,14 @@ constexpr int homeMarginTop = 30;
 
 void BaseTheme::drawBatteryOutline(const GfxRenderer& renderer, int x, int y, int battWidth, int rectHeight,
                                    const bool foregroundBlack) {
+  if (renderer.uiScale() != 1.0f) {
+    // Under a UI scale the pixel-plotted outline below comes out uneven (a
+    // scaled drawLine thickens only horizontal strokes): draw the same body
+    // and terminal nub from rects, whose edges the renderer scales evenly.
+    renderer.drawRect(x, y, battWidth - 1, rectHeight, foregroundBlack);
+    renderer.fillRect(x + battWidth - 1, y + 3, 1, rectHeight - 6, foregroundBlack);
+    return;
+  }
   // Top line
   renderer.drawLine(x + 1, y, x + battWidth - 3, y, foregroundBlack);
   // Bottom line
@@ -421,11 +429,16 @@ void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
 
     // Apply checkerboard dither to create gray text effect for dimmed items
     if (rowDimmed && rowDimmed(i) && i != selectedIndex) {
-      const int titleWidth = renderer.getTextWidth(font, item.c_str());
-      const int lineH = renderer.getLineHeight(font);
-      const int tx = rect.x + BaseMetrics::values.contentSidePadding;
-      for (int py = itemY; py < itemY + lineH; py++)
-        for (int px = tx; px < tx + titleWidth; px++)
+      // The checkerboard is a per-pixel pattern: lay it on panel pixels, so a
+      // UI scale does not turn it into uneven blocks.
+      int dimX = rect.x + BaseMetrics::values.contentSidePadding;
+      int dimY = itemY;
+      int dimW = renderer.getTextWidth(font, item.c_str());
+      int dimH = renderer.getLineHeight(font);
+      renderer.physicalRect(dimX, dimY, dimW, dimH);
+      const GfxRenderer::PhysicalScope physical(renderer);
+      for (int py = dimY; py < dimY + dimH; py++)
+        for (int px = dimX; px < dimX + dimW; px++)
           if ((px + py) % 2 == 0) renderer.drawPixel(px, py, false);
     }
 
@@ -603,8 +616,8 @@ void BaseTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
       Bitmap bitmap(file);
       if (bitmap.parseHeaders() == BmpReaderError::Ok) {
         hasCoverImage = true;
-        const int imgWidth = bitmap.getWidth();
-        const int imgHeight = bitmap.getHeight();
+        const int imgWidth = renderer.bitmapWidth(bitmap);
+        const int imgHeight = renderer.bitmapHeight(bitmap);
 
         // Calculate width based on aspect ratio, maintaining baseHeight
         if (imgWidth > 0 && imgHeight > 0) {

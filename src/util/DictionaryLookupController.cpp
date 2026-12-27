@@ -23,6 +23,7 @@
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/Dictionary.h"
+#include "xray/XRayBook.h"
 
 DictionaryLookupController::DictionaryLookupController(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                        Activity& owner, const std::string& cachePath,
@@ -81,8 +82,17 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
   lookupMatchedStem = false;
   recordHistory_ = recordHistory;
   state = LookupState::LookingUp;
-  // CLEANUP: on Auto-only commit, delete only this line (gate below stays — it's the Auto check)
-  if (lookupToastEnabled_ && shouldShowPopup()) {
+  lookupToastShown_ = false;
+  xrayAnswered_ = lookUpXRay();
+  if (xrayAnswered_) {
+    // Complete without the worker: the owner's next loop reports FoundDefinition.
+    lookupDone = true;
+    return;
+  }
+  if (lookupToastShown_) {
+    // The X-Ray step already drew the same popup.
+    // CLEANUP: on Auto-only commit, delete only this line (gate below stays — it's the Auto check)
+  } else if (lookupToastEnabled_ && shouldShowPopup()) {
     // Toast overlay: draw popup directly over whatever the user is currently viewing.
     // RenderLock serializes against the render task — without it, a prior requestUpdate()
     // (e.g. from navigation) may still be mid-refresh, and concurrent framebuffer / SPI
@@ -95,6 +105,37 @@ void DictionaryLookupController::startLookup(const std::string& word, bool recor
   if (!DictionaryLookupWorker::instance().start(*this)) {
     showMemoryErrorAndReset();
   }
+}
+
+void DictionaryLookupController::xraySlowWorkCallback(void* ctx) {
+  auto* self = static_cast<DictionaryLookupController*>(ctx);
+  if (self->lookupToastEnabled_) {
+    // Same toast and the same locking as the dictionary's popup in startLookup().
+    RenderLock lock;
+    GUI.drawPopup(self->renderer, tr(STR_DICT_LOOKING_UP));
+    self->lookupToastShown_ = true;
+  } else {
+    // A definition modal shows lookup progress inside its own frame.
+    self->owner.requestUpdateAndWait();
+  }
+}
+
+bool DictionaryLookupController::lookUpXRay() {
+  // allowFallback is false only after the reader picked a dictionary by hand, which is
+  // also how a card is left for the dictionary's entry. A suggestion is a dictionary
+  // headword the reader chose, so it is not asked either.
+  if (!allowFallback_ || nextIsSuggestion || !xray::hasActiveBook()) return false;
+  xray::CardFile card;
+  if (xray::lookUp(lookupWord, &DictionaryLookupController::xraySlowWorkCallback, this, card) !=
+      xray::LookupResult::Card) {
+    return false;
+  }
+  foundLocation.folderPath = std::move(card.basePath);
+  foundLocation.headword = std::move(card.title);
+  foundLocation.offset = 0;
+  foundLocation.size = card.size;
+  foundLocation.found = true;
+  return true;
 }
 
 void DictionaryLookupController::startLookupAsSuggestion(const std::string& word) {
@@ -135,7 +176,12 @@ DictionaryLookupController::LookupEvent DictionaryLookupController::handleInput(
   if (state == LookupState::LookingUp) {
     if (lookupDone) {
       state = LookupState::Idle;
-      if (lookupCancelRequested || lookupCancelled) {
+      // An X-Ray card is reported even if Home was pressed in the instant since it was
+      // found: its file has replaced the one a card on screen is read from, so that
+      // screen must move on to the new card rather than keep paging the old one.
+      const bool cardReady = xrayAnswered_;
+      xrayAnswered_ = false;
+      if (!cardReady && (lookupCancelRequested || lookupCancelled)) {
         nextIsSuggestion = false;
         return LookupEvent::Cancelled;
       }

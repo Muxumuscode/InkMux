@@ -25,14 +25,21 @@ struct portMUX_TYPE {};
   }
 #endif
 
-enum class SleepTrigger : uint8_t { PowerButton, Timeout, CableBoot };
+// PreparationRestart: the reader went to sleep with books still to prepare and
+// restarted to prepare them from a clean heap; its sleep screen is already on
+// the panel.
+enum class SleepTrigger : uint8_t { PowerButton, Timeout, CableBoot, PreparationRestart };
 
 struct SleepRequest {
   SleepTrigger trigger = SleepTrigger::PowerButton;
   bool hasSavedPage = false;
+  bool sleptOnTimeout = false;  // PreparationRestart: how the reader went to sleep before it.
 
   bool isCableBoot() const { return trigger == SleepTrigger::CableBoot; }
-  bool allowsTimeoutQuickResume() const { return trigger == SleepTrigger::Timeout || hasSavedPage; }
+  bool isPreparationRestart() const { return trigger == SleepTrigger::PreparationRestart; }
+  // A start made only to prepare books: nobody put the reader to sleep in it.
+  bool startedOnlyToPrepare() const { return isCableBoot() || isPreparationRestart(); }
+  bool allowsTimeoutQuickResume() const { return trigger == SleepTrigger::Timeout || hasSavedPage || sleptOnTimeout; }
 };
 
 struct SleepSyncBook {
@@ -176,8 +183,13 @@ class ActivityManager {
   }
   ~ActivityManager() { assert(false); /* should never be called */ };
 
-  // Scalable-font rasterization also uses the S3 render task stack.
+  // Scalable-font rasterization also uses the S3 render task stack. The
+  // ESP32-S31 (Metalio E-Ink 4 Plus) builds scalable fonts too and takes it.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  static constexpr uint32_t ReaderRenderStackBytes = 24576;
+#else
   static constexpr uint32_t ReaderRenderStackBytes = FREEINK_MCU_S3 ? 24576 : 16384;
+#endif
   void begin(uint32_t renderTaskStackBytes = ReaderRenderStackBytes);
   void loop(bool isolatedInput = false);
   bool paintUsableBootScreen();

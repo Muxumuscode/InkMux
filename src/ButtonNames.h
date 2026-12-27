@@ -10,7 +10,11 @@ inline constexpr StrId powerButtonNameId() {
   return deviceUsesTwoKeyNavigation() ? StrId::STR_BOOT_BUTTON : StrId::STR_POWER_BUTTON;
 }
 inline constexpr StrId sideButtonsNameId() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return StrId::STR_VOLUME_BUTTONS;
+#else
   return deviceUsesTwoKeyNavigation() ? StrId::STR_IO48_BUTTON : StrId::STR_SIDE_BUTTONS;
+#endif
 }
 inline constexpr StrId powerChordNameId() {
   return deviceUsesTwoKeyNavigation() ? StrId::STR_BOOT_IO48_CHORD : StrId::STR_POWER_BUTTON_CHORD;

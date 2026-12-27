@@ -588,14 +588,22 @@ bool SleepActivity::needsPreparationSnapshot() const {
   return SETTINGS.usesQuickResumeSleep(fromTimeout) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
 }
 
-void SleepActivity::drawIndexingLabel() const {
+void SleepActivity::drawIndexingLabel(GfxRenderer::Gray16Overlay* drawn) const {
+  if (drawn) *drawn = {};
   if (!preparation) return;
+  // Pictures are drawn in panel pixels; the label is interface, so it takes
+  // the interface's size wherever it is drawn from.
+  const GfxRenderer::LogicalScope logical(renderer);
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
   const char* label = tr(STR_INDEXING);
   const int width = std::min(safe.width, renderer.getTextWidth(SMALL_FONT_ID, label) + 16);
   const int height = renderer.getLineHeight(SMALL_FONT_ID) + 8;
   const int x = safe.x + (safe.width - width) / 2;
   const int y = safe.y + safe.height - height;
+  if (drawn) {
+    *drawn = {x, y, width, height};
+    renderer.physicalRect(drawn->x, drawn->y, drawn->width, drawn->height);
+  }
   // Relative gray planes only lighten pixels in the monochrome base.
   // Mask out the underlying artwork so the label stays black on white.
   if (renderer.getRenderMode() != GfxRenderer::BW && !renderer.grayPlanesAreAbsolute()) {
@@ -740,12 +748,37 @@ bool SleepActivity::rendersBeforeExit() const {
 }
 
 bool SleepActivity::renderCustomSleepBmp(const std::string& path, const ReadingStrip& strip) const {
+  // The converted copy is sized to the panel, not to the UI's logical units.
+  const GfxRenderer::PhysicalScope physical(renderer);
   FsFile file;
   if (!Storage.openFileForRead("SLP", path, file)) {
     LOG_ERR("SLP", "Failed to open custom sleep image: %s", path.c_str());
     return false;
   }
   LOG_INF("SLP", "Loading custom sleep image: %s", path.c_str());
+#if CROSSPOINT_GRAY_UI
+  // A picture with real gray data (8 or more bits per pixel) goes up in the
+  // panel's 16 levels straight from the file. The screen-sized copy made below
+  // is a four-tone bitmap and could not; it serves every refusal here.
+  // Not with a reading strip, which is drawn into the frame buffer.
+  if (strip.height <= 0 &&
+      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER) {
+    Bitmap original(file);
+    if (original.parseHeaders() == BmpReaderError::Ok && original.getBpp() >= 8) {
+      const auto gray = sleepBitmapPlacement(original);
+      renderer.clearScreen();
+      // The 16-level frame is built from the picture, not from the frame
+      // buffer: the label is drawn there and handed over as an overlay.
+      GfxRenderer::Gray16Overlay label;
+      drawIndexingLabel(&label);
+      if (renderer.displayGray16Bitmap(original, gray.x, gray.y, gray.width, gray.height, gray.cropX, gray.cropY,
+                                       label.width > 0 ? &label : nullptr)) {
+        file.close();
+        return true;
+      }
+    }
+  }
+#endif
   const auto toneProfile =
       imageToneProfile(renderer.supportsAbsoluteGrayscale() &&
                        SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
@@ -756,7 +789,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path, const ReadingS
     return false;
   }
   // The image fills the screen, or the band above the reading strip.
-  const int areaHeight = strip.height > 0 ? strip.top : renderer.getScreenHeight();
+  const int areaHeight = sleepImageHeight(strip.height > 0 ? &strip : nullptr);
   // Rebuild when the image, screen bounds, sizing mode or tone mapping changes.
   const std::string key = path + '|' + std::to_string(fingerprint) + '|' + std::to_string(renderer.getScreenWidth()) +
                           'x' + std::to_string(areaHeight) + (crop ? "|c" : "|f") + coverToneSuffix(toneProfile) +
@@ -891,11 +924,10 @@ void SleepActivity::renderDefaultSleepScreen() const {
 }
 
 SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap, const ReadingStrip* strip) const {
-  int x, y;
+  // Sleep images are panel pixels (identity without a UI scale).
+  const GfxRenderer::PhysicalScope physical(renderer);
   const auto pageWidth = renderer.getScreenWidth();
-  // With a reading strip the image is placed in the band above it.
-  const auto pageHeight = strip != nullptr ? strip->top : renderer.getScreenHeight();
-  float cropX = 0, cropY = 0;
+  const auto pageHeight = sleepImageHeight(strip);
 
   // Average source pixels before dithering on the screen-sized grid: skipping
   // pixels can erase thin details, while resizing dithered pixels creates seams.
@@ -910,6 +942,27 @@ SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap,
     const int targetHeight = static_cast<int>(std::floor((bitmap.getHeight() - 1) * scale)) + 1;
     bitmap.setDitheredOutputSize(targetWidth, targetHeight);
   }
+
+  return sleepBitmapPlacement(bitmap, strip);
+}
+
+int SleepActivity::sleepImageHeight(const ReadingStrip* strip) const {
+  const GfxRenderer::PhysicalScope physical(renderer);
+  if (strip == nullptr) return renderer.getScreenHeight();
+  // The strip is laid out in the interface's units; the image above it is panel pixels.
+  int x = 0, y = strip->top, width = 1, height = strip->height;
+  const GfxRenderer::LogicalScope logical(renderer);
+  renderer.physicalRect(x, y, width, height);
+  return y;
+}
+
+SleepActivity::BitmapPlacement SleepActivity::sleepBitmapPlacement(const Bitmap& bitmap,
+                                                                   const ReadingStrip* strip) const {
+  const GfxRenderer::PhysicalScope physical(renderer);
+  int x, y;
+  const auto pageWidth = renderer.getScreenWidth();
+  const auto pageHeight = sleepImageHeight(strip);
+  float cropX = 0, cropY = 0;
 
   if (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight) {
     // image will scale, make sure placement is right
@@ -947,6 +1000,8 @@ bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& place
     LOG_ERR("SLP", "Failed to rewind sleep image");
     return false;
   }
+  // The placement is in panel pixels (see prepareSleepBitmap).
+  const GfxRenderer::PhysicalScope physical(renderer);
   const auto mode = renderer.getRenderMode();
   const bool filtered = SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER;
   // A filtered cover is monochrome in both absolute gray planes. Switching
@@ -959,6 +1014,7 @@ bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& place
   // gray passes leave its cleared band untouched. Drawn after the filter's
   // inversion so it stays white.
   if (strip != nullptr && mode == GfxRenderer::BW) {
+    const GfxRenderer::LogicalScope logical(renderer);
     DashboardTheme::SleepStripInfo info;
     info.title = strip->title.c_str();
     info.stats = strip->hasStats ? &strip->stats : nullptr;
@@ -970,7 +1026,27 @@ bool SleepActivity::drawSleepBitmap(Bitmap& bitmap, const BitmapPlacement& place
   return success;
 }
 
-bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const ReadingStrip* strip) const {
+bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap, const ReadingStrip* strip,
+                                            [[maybe_unused]] const bool allowGray16) const {
+  const GfxRenderer::PhysicalScope physical(renderer);
+#if CROSSPOINT_GRAY_UI
+  // A plain, unfiltered cover that has real gray data goes up in the panel's
+  // 16 levels. Otherwise it is drawn in the four tones below. Tried at the
+  // bitmap's own size, before prepareSleepBitmap() switches it to a dithered,
+  // screen-sized output; a refusal shows nothing and leaves only the read
+  // position undefined, which drawSleepBitmap() rewinds.
+  if (allowGray16 && strip == nullptr &&
+      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER) {
+    const auto gray = sleepBitmapPlacement(bitmap);
+    renderer.clearScreen();
+    GfxRenderer::Gray16Overlay label;
+    drawIndexingLabel(&label);
+    if (renderer.displayGray16Bitmap(bitmap, gray.x, gray.y, gray.width, gray.height, gray.cropX, gray.cropY,
+                                     label.width > 0 ? &label : nullptr)) {
+      return true;
+    }
+  }
+#endif
   const auto placement = prepareSleepBitmap(bitmap, strip);
   renderer.clearScreen();
 
@@ -1190,8 +1266,16 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
   // Overlay pictures always use portrait orientation regardless of the reader's orientation preference.
   const auto savedOrientation = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Portrait);
-  const auto pageWidth = renderer.getScreenWidth();
-  const auto pageHeight = renderer.getScreenHeight();
+  // Overlay pictures are panel pixels: they are placed and drawn in physical
+  // units (PhysicalScope; the identity without a UI scale), while the reader
+  // page underneath is rebuilt in the reader's own units.
+  int pageWidth = 0;
+  int pageHeight = 0;
+  {
+    const GfxRenderer::PhysicalScope physical(renderer);
+    pageWidth = renderer.getScreenWidth();
+    pageHeight = renderer.getScreenHeight();
+  }
   const bool shouldUseReaderPageBackground = !cover && canSnapshotOverlayBackground;
   const std::string path = shouldUseReaderPageBackground
                                ? (currentBookPath.empty() ? APP_STATE.openEpubPath : currentBookPath)
@@ -1267,6 +1351,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
       LOG_DBG("SLP", "BMP overlay not found: %s", filename.c_str());
       return OverlayDrawResult::NotFound;
     }
+    const GfxRenderer::PhysicalScope physical(renderer);
     // Keep dithering off here: error diffusion can make nominally white
     // transparent pixels visible over the preserved reader page.
     Bitmap bitmap(file);
@@ -1337,6 +1422,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
       LOG_DBG("SLP", "PNG overlay not found: %s", filename.c_str());
       return OverlayDrawResult::NotFound;
     }
+    const GfxRenderer::PhysicalScope physical(renderer);
 
     // The reader activity has already released its document/layout state, and
     // Page Overlay has captured the page framebuffer. Its active SD-font glyph
@@ -1506,7 +1592,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
   if (!overlayDrawn) {
     if (cover) {
       renderer.setRenderMode(GfxRenderer::BW);
-      const bool success = renderBitmapSleepScreen(*cover);
+      const bool success = renderBitmapSleepScreen(*cover, nullptr, /*allowGray16=*/false);
       renderer.setOrientation(savedOrientation);
       if (!success) renderDefaultSleepScreen();
       return;

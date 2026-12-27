@@ -335,9 +335,16 @@ void LyraTheme::drawListWithMetrics(const GfxRenderer& renderer, Rect rect, int 
 
     // Apply checkerboard dither to create gray text effect for dimmed items
     if (rowDimmed && rowDimmed(i) && !selectedRow) {
-      const int titleWidth = renderer.getTextWidth(UI_10_FONT_ID, item.c_str());
-      for (int py = titleY; py < titleY + titleLineHeight; py++)
-        for (int px = textX; px < textX + titleWidth; px++)
+      // The checkerboard is a per-pixel pattern: lay it on panel pixels, so a
+      // UI scale does not turn it into uneven blocks.
+      int dimX = textX;
+      int dimY = titleY;
+      int dimW = renderer.getTextWidth(UI_10_FONT_ID, item.c_str());
+      int dimH = titleLineHeight;
+      renderer.physicalRect(dimX, dimY, dimW, dimH);
+      const GfxRenderer::PhysicalScope physical(renderer);
+      for (int py = dimY; py < dimY + dimH; py++)
+        for (int px = dimX; px < dimX + dimW; px++)
           if ((px + py) % 2 == 0) renderer.drawPixel(px, py, false);
     }
 
@@ -526,7 +533,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
         if (Storage.openFileForRead("HOME", coverBmpPath, file)) {
           Bitmap bitmap(file);
           if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-            coverWidth = bitmap.getWidth();
+            coverWidth = renderer.bitmapWidth(bitmap);
             renderer.drawBitmap(bitmap, tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
                                 LyraMetrics::values.homeCoverHeight);
           } else {

@@ -142,7 +142,7 @@ def get_production_version(project_dir):
 
 
 def get_inkmux_version(project_dir):
-    # InkMux (lilygo, lilygo-prime) releases: CROSSINK_RELEASE_VERSION when set, else [inkmux] version.
+    # InkMux (lilygo, metalio and their prime builds) releases: CROSSINK_RELEASE_VERSION when set, else [inkmux] version.
     release_version = os.environ.get('CROSSINK_RELEASE_VERSION')
     if release_version:
         return sanitize_version_component(release_version.lstrip('v'))
@@ -213,7 +213,7 @@ def inject_version(env):
             print(f'CrossInk build version: {version_string}')
         scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))
 
-    elif pioenv in ('lilygo', 'lilygo-prime'):
+    elif pioenv in ('lilygo', 'lilygo-prime', 'metalio_eink4_plus', 'metalio-prime'):
         # Four-part version so OTA can compare InkMux releases (tags v2.1.0.N).
         version_string = get_inkmux_version(project_dir)
         scoped.append(('CROSSINK_VERSION', f'\\"{version_string}\\"'))

@@ -244,7 +244,7 @@ bool modelGone(const Reply& reply) {
 
 Reply chatWith(freeink::SecureHttpClient& http, const std::string& modelId, const std::string& system,
                const std::string& user, const int maxTokens, const uint32_t timeoutMs, const bool json,
-               const std::string* history, const size_t historyCount) {
+               const std::string* history, const size_t historyCount, const std::string* audio) {
   Reply reply;
   const std::string k = key();
   if (k.empty()) {
@@ -267,7 +267,7 @@ Reply chatWith(freeink::SecureHttpClient& http, const std::string& modelId, cons
   http.addHeader("HTTP-Referer", "https://github.com/Muxumuscode/InkMux");
 
   std::string body;
-  body.reserve(system.size() + user.size() + 512);
+  body.reserve(system.size() + user.size() + (audio ? audio->size() : 0) + 640);
   body += "{\"model\":";
   minimux::appendJsonString(body, modelId);
   body += ",\"max_tokens\":" + std::to_string(maxTokens) + ",\"temperature\":0.3,\"usage\":{\"include\":true}";
@@ -281,7 +281,15 @@ Reply chatWith(freeink::SecureHttpClient& http, const std::string& modelId, cons
     body += "}";
   }
   body += ",{\"role\":\"user\",\"content\":";
-  minimux::appendJsonString(body, user);
+  if (audio) {
+    body += "[{\"type\":\"text\",\"text\":";
+    minimux::appendJsonString(body, user);
+    body += "},{\"type\":\"input_audio\",\"input_audio\":{\"format\":\"wav\",\"data\":\"";
+    body += *audio;
+    body += "\"}}]";
+  } else {
+    minimux::appendJsonString(body, user);
+  }
   body += "}]}";
 
   const unsigned long started = millis();
@@ -313,14 +321,15 @@ Reply chatWith(freeink::SecureHttpClient& http, const std::string& modelId, cons
 }  // namespace
 
 Reply chat(freeink::SecureHttpClient& http, const std::string& system, const std::string& user, const int maxTokens,
-           const uint32_t timeoutMs, const bool json, const std::string* history, const size_t historyCount) {
+           const uint32_t timeoutMs, const bool json, const std::string* history, const size_t historyCount,
+           const std::string* audio) {
   const std::string chosen = model();
-  Reply reply = chatWith(http, chosen, system, user, maxTokens, timeoutMs, json, history, historyCount);
+  Reply reply = chatWith(http, chosen, system, user, maxTokens, timeoutMs, json, history, historyCount, audio);
   // A model id the owner typed is never swapped: the error says to fix it.
   if (!modelGone(reply) || !otherModel().empty()) return reply;
   const char* const spare = chosen == DEFAULT_MODEL ? SMARTER_MODEL : DEFAULT_MODEL;
   LOG_INF("MMX", "%s is gone, asking %s", chosen.c_str(), spare);
-  return chatWith(http, spare, system, user, maxTokens, timeoutMs, json, history, historyCount);
+  return chatWith(http, spare, system, user, maxTokens, timeoutMs, json, history, historyCount, audio);
 }
 
 std::string errorText(const Reply& reply) {
@@ -334,7 +343,8 @@ std::string errorText(const Reply& reply) {
   return line;
 }
 
-int ask(freeink::SecureHttpClient& http, const std::string& requestBody, const bool spanish, std::string& replyJson) {
+int ask(freeink::SecureHttpClient& http, const std::string& requestBody, const bool spanish, std::string& replyJson,
+        const std::string* audio) {
   JsonDocument req;
   if (deserializeJson(req, requestBody) != DeserializationError::Ok) {
     replyJson = errorJson(tr(STR_ASK_MINI_SAVE_FAILED));
@@ -342,6 +352,7 @@ int ask(freeink::SecureHttpClient& http, const std::string& requestBody, const b
   }
   std::string question = req["text"] | "";
   JsonObjectConst reading = req["reading"];
+  if (audio) question = "(My question is in the voice recording. Answer it in the language I speak.)";
   std::string system, user, title;
   if (!reading.isNull()) {
     title = reading["title"] | "";
@@ -372,8 +383,8 @@ int ask(freeink::SecureHttpClient& http, const std::string& requestBody, const b
   }
 
   std::vector<std::string> recent = loadRecent(title);
-  const Reply reply =
-      chat(http, system, user, 700, ASK_TIMEOUT_MS, false, recent.empty() ? nullptr : recent.data(), recent.size());
+  const Reply reply = chat(http, system, user, 700, ASK_TIMEOUT_MS, false, recent.empty() ? nullptr : recent.data(),
+                           recent.size(), audio);
   if (!reply.ok()) {
     LOG_ERR("MMX", "Ask failed: HTTP %d %s", reply.status, reply.error.c_str());
     replyJson = errorJson(errorText(reply));

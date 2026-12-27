@@ -1,0 +1,33 @@
+{
+  "name": "NanoVoice",
+  "version": "0.0.0+af65115",
+  "description": "Vendored subset of NanoVoice.cpp: the Inflect Atom v3 text-to-speech runtime and the ggml core it loads GGUF weights with. See NOTICE.",
+  "license": "Apache-2.0 AND MIT",
+  "platforms": "espressif32",
+  "frameworks": "arduino",
+  "build": {
+    "srcDir": ".",
+    "includeDir": "src",
+    "srcFilter": [
+      "+<src/*.cpp>",
+      "+<src/*.c>",
+      "+<ggml/src/*.c>",
+      "+<ggml/src/*.cpp>"
+    ],
+    "flags": [
+      "-I ggml/include",
+      "-I ggml/src",
+      "-fexceptions",
+      "-DGGML_VERSION=\\\"0.0.0\\\"",
+      "-DGGML_COMMIT=\\\"9be3133\\\"",
+      "-Wno-unused-function",
+      "-Wno-unused-variable",
+      "-Wno-unused-but-set-variable",
+      "-Wno-sign-compare",
+      "-Wno-missing-field-initializers"
+    ],
+    "unflags": [
+      "-fno-exceptions"
+    ]
+  }
+}

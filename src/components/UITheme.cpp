@@ -10,6 +10,7 @@
 #include <Memory.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -248,6 +249,12 @@ Rect UITheme::getScreenSafeArea(const GfxRenderer& renderer, bool hasFrontButton
   return safeArea;
 }
 
+int UITheme::coverThumbPixels(const int coverSize) {
+  const float scale = GfxRenderer::boardUiScale();
+  if (scale == 1.0f) return coverSize;
+  return static_cast<int>(lroundf(static_cast<float>(coverSize) * scale));
+}
+
 std::string UITheme::getCoverThumbPath(const std::string& coverBmpPath, int coverHeight) {
   if (coverHeight <= 0) {
     return "";
@@ -279,6 +286,10 @@ std::string UITheme::getCoverThumbPath(const std::string& coverBmpPath, int widt
   if (!hasHeightPlaceholder) {
     return "";
   }
+
+  // The file holds panel pixels: name it by the size it was generated at.
+  width = coverThumbPixels(width);
+  height = coverThumbPixels(height);
 
   std::string thumbPath = coverBmpPath;
   size_t widthPos = thumbPath.find(kWidthPlaceholder, 0);

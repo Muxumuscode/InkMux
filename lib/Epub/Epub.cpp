@@ -1,11 +1,13 @@
 #include "Epub.h"
 
 #include <ArduinoJson.h>
+#include <Bitmap.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <GifImageLayout.h>
 #include <GifLimitedWriter.h>
 #include <GifToBmpConverter.h>
+#include <HalDisplay.h>
 #include <HalStorage.h>
 #include <JpegToBmpConverter.h>
 #include <Logging.h>
@@ -1489,11 +1491,26 @@ bool generateGifBmp(const Epub& epub, const std::string& href, const std::string
 }
 }  // namespace
 
+#if CROSSPOINT_GRAY_UI
+// On a gray-UI panel a cover carries an 8-bit gray copy after its 2-bit
+// pixels, for the 16-level sleep screen. One made before that is made again.
+static bool coverUpToDate(const std::string& path) {
+  return Storage.exists(path.c_str()) && !Bitmap::lacksGrayCopy(path);
+}
+// Records that no gray copy will follow, so the cover is not made again.
+static void markCoverWithoutGray(const std::string& path) {
+  HalFile marker;
+  if (Storage.openFileForWrite("EBP", path + ".nogray", marker)) marker.close();
+}
+#else
+static bool coverUpToDate(const std::string& path) { return Storage.exists(path.c_str()); }
+#endif
+
 bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int readerFontId,
                             ImageToneProfile toneProfile) const {
   if (!decryptor && !openProtection()) return false;
   // Already generated, return true
-  if (Storage.exists(getCoverBmpPath(cropped, toneProfile).c_str())) {
+  if (coverUpToDate(getCoverBmpPath(cropped, toneProfile))) {
     return true;
   }
 
@@ -1526,6 +1543,12 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover JPG decode");
     const bool success = JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp, cropped, toneProfile);
+#if CROSSPOINT_GRAY_UI
+    // The 8-bit gray copy goes straight after the 2-bit pixels, in the same file.
+    if (success && !(coverJpg.seek(0) && JpegToBmpConverter::jpegFileToGray8BmpStream(coverJpg, coverBmp, cropped))) {
+      markCoverWithoutGray(getCoverBmpPath(cropped, toneProfile));
+    }
+#endif
     // Explicitly close() files before leaving the converter path.
     coverJpg.close();
     coverBmp.close();
@@ -1555,6 +1578,11 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
     }
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover PNG decode");
     const bool success = PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp, cropped, toneProfile);
+#if CROSSPOINT_GRAY_UI
+    if (success && !(coverPng.seek(0) && PngToBmpConverter::pngFileToGray8BmpStream(coverPng, coverBmp, cropped))) {
+      markCoverWithoutGray(getCoverBmpPath(cropped, toneProfile));
+    }
+#endif
     // Explicitly close() files before leaving the converter path.
     coverPng.close();
     coverBmp.close();
@@ -1568,10 +1596,14 @@ bool Epub::generateCoverBmp(bool cropped, const GfxRenderer* renderer, const int
 
   if (FsHelpers::hasGifExtension(coverImageHref)) {
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "cover GIF decode");
-    return generateGifBmp(*this, coverImageHref, getCoverBmpPath(cropped, toneProfile),
-                          [cropped, toneProfile](FsFile& gif, Print& bmp) {
-                            return GifToBmpConverter::gifFileToBmpStream(gif, bmp, cropped, toneProfile);
-                          });
+    const bool converted = generateGifBmp(
+        *this, coverImageHref, getCoverBmpPath(cropped, toneProfile), [cropped, toneProfile](FsFile& gif, Print& bmp) {
+          return GifToBmpConverter::gifFileToBmpStream(gif, bmp, cropped, toneProfile);
+        });
+#if CROSSPOINT_GRAY_UI
+    if (converted) markCoverWithoutGray(getCoverBmpPath(cropped, toneProfile));
+#endif
+    return converted;
   }
 
   LOG_ERR("EBP", "Cover image is not a supported format, skipping");
@@ -1590,6 +1622,20 @@ std::string Epub::getAdaptiveThumbBmpPath(int width, int height) const {
   return getAdaptiveThumbBmpPathForDimensions(cachePath, width, height);
 }
 
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+// On a gray-UI panel a thumbnail carries an 8-bit gray copy after its 1-bit
+// pixels. One generated before that, or by a build without it, is made again.
+// Asked once the file is known to exist with the right dimensions.
+static bool thumbUpToDate(const std::string& path) { return !Bitmap::lacksGrayCopy(path); }
+// Records that no gray copy will follow, so the thumbnail is not made again.
+static void markThumbWithoutGray(const std::string& path) {
+  HalFile marker;
+  if (Storage.openFileForWrite("EBP", path + ".nogray", marker)) marker.close();
+}
+#else
+static bool thumbUpToDate(const std::string&) { return true; }
+#endif
+
 bool Epub::generateThumbBmp(int height, const GfxRenderer* renderer, const int readerFontId) const {
   return generateThumbBmp(0, height, renderer, readerFontId);
 }
@@ -1602,6 +1648,18 @@ bool Epub::generateThumbBmp(int width, int height, const GfxRenderer* renderer, 
 // shared decoder and both writers have finished, so an interrupted build can retry.
 bool Epub::tryGenerateJpegThumbPair(int width, int height, int secondWidth, int secondHeight,
                                     const GfxRenderer& renderer, int readerFontId) const {
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+  // Each thumbnail then carries a gray copy after its 1-bit pixels. The shared
+  // decode below writes none (and its size check would reject one), so the
+  // caller makes the two sizes one at a time, as it does when this fails.
+  (void)width;
+  (void)height;
+  (void)secondWidth;
+  (void)secondHeight;
+  (void)renderer;
+  (void)readerFontId;
+  return false;
+#else
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return false;
   const auto& href = bookMetadataCache->coreMetadata.coverItemHref;
   if (!FsHelpers::hasJpgExtension(href)) return false;
@@ -1637,12 +1695,13 @@ bool Epub::tryGenerateJpegThumbPair(int width, int height, int secondWidth, int 
   Storage.remove(secondTmp.c_str());
   LOG_ERR("EBP", "Could not create paired thumbnails; retrying individual sizes");
   return false;
+#endif
 }
 
 bool Epub::generateCoverGridThumbnail(int width, int height, const GfxRenderer* renderer, const int readerFontId) {
   normalizeThumbDimensions(width, height);
   const std::string thumbPath = coverGridThumbnailPath(getThumbBmpPathForDimensions(cachePath, width, height));
-  if (cachedBmpMatchesDimensions(thumbPath, width, height)) return true;
+  if (cachedBmpMatchesDimensions(thumbPath, width, height) && thumbUpToDate(thumbPath)) return true;
 
   auto metadata = makeUniqueNoThrow<BookMetadataCache::BookMetadata>();
   if (!metadata) {
@@ -1722,7 +1781,7 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
   if (monoDither == MonoDither::PreserveTones) thumbPath = coverGridThumbnailPath(std::move(thumbPath));
 
   // Already generated with matching dimensions, return true
-  if (cachedBmpMatchesDimensions(thumbPath, width, height, adaptiveContain)) {
+  if (cachedBmpMatchesDimensions(thumbPath, width, height, adaptiveContain) && thumbUpToDate(thumbPath)) {
     return true;
   }
 
@@ -1755,6 +1814,14 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail JPG decode");
     const bool success = JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(
         coverJpg, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    // The 8-bit gray copy goes straight after the 1-bit pixels, in the same file.
+    if (success &&
+        !(coverJpg.seek(0) && JpegToBmpConverter::jpegFileToGray8BmpStreamWithSize(
+                                  coverJpg, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain))) {
+      markThumbWithoutGray(thumbPath);
+    }
+#endif
     // Explicitly close() files before leaving the converter path.
     coverJpg.close();
     thumbBmp.close();
@@ -1785,6 +1852,13 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail PNG decode");
     const bool success = PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(
         coverPng, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain, monoDither);
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    if (success &&
+        !(coverPng.seek(0) && PngToBmpConverter::pngFileToGray8BmpStreamWithSize(
+                                  coverPng, thumbBmp, THUMB_TARGET_WIDTH, THUMB_TARGET_HEIGHT, adaptiveContain))) {
+      markThumbWithoutGray(thumbPath);
+    }
+#endif
     // Explicitly close() files before leaving the converter path.
     coverPng.close();
     thumbBmp.close();
@@ -1796,11 +1870,15 @@ bool Epub::generateThumbBmpInternal(int width, int height, const bool adaptiveCo
     return success;
   } else if (FsHelpers::hasGifExtension(coverImageHref)) {
     releaseReaderSdFontCachesBeforeCoverDecode(renderer, readerFontId, "thumbnail GIF decode");
-    return generateGifBmp(*this, coverImageHref, thumbPath,
-                          [width, height, adaptiveContain, monoDither](FsFile& gif, Print& bmp) {
-                            return GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(gif, bmp, width, height,
-                                                                                     adaptiveContain, monoDither);
-                          });
+    const bool converted = generateGifBmp(*this, coverImageHref, thumbPath,
+                                          [width, height, adaptiveContain, monoDither](FsFile& gif, Print& bmp) {
+                                            return GifToBmpConverter::gifFileTo1BitBmpStreamWithSize(
+                                                gif, bmp, width, height, adaptiveContain, monoDither);
+                                          });
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+    if (converted) markThumbWithoutGray(thumbPath);
+#endif
+    return converted;
   } else {
     LOG_ERR("EBP", "Cover image is not a supported format, skipping thumbnail");
   }

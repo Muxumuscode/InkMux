@@ -20,6 +20,8 @@ namespace {
 constexpr size_t CONFIG_CAP = 2048;
 constexpr size_t REQUEST_CAP = 32 * 1024;  // a clipped passage plus the question stays well under this
 constexpr size_t LABEL_CAP = 512;
+constexpr size_t VOICE_CAP = 600 * 1024;  // 15 s of 16 kHz 16-bit sound is 480 KB
+constexpr char VOICE_MARK[] = "\"voice\":true";
 constexpr size_t ANSWER_CAP = 8 * 1024;
 // A page of body text is 1-3 KB on the T5, so this reaches the passage size with room for sparse pages.
 constexpr int MAX_PAGES_BACK = 24;
@@ -166,8 +168,10 @@ std::string collectPassage(Section& section, const int page, const int pagesBack
   return minimux::clipPassage(out);
 }
 
-bool saveRequest(const minimux::Question& question, const minimux::ReadingContext* reading, const std::string& label) {
-  const std::string body = minimux::buildAskJson(question, reading);
+bool saveRequest(const minimux::Question& question, const minimux::ReadingContext* reading, const std::string& label,
+                 const bool spoken) {
+  std::string body = minimux::buildAskJson(question, reading);
+  if (spoken) body = std::string("{") + VOICE_MARK + (body == "{}" ? "" : ",") + body.substr(1);
   return writeText(REQUEST_PATH, body) && writeText(LABEL_PATH, label);
 }
 
@@ -203,14 +207,53 @@ bool loadRequest(std::string& body, std::string& label) {
   return !body.empty();
 }
 
+bool saveVoice(const std::vector<uint8_t>& wav) {
+  return !wav.empty() && writeText(VOICE_PATH, std::string(reinterpret_cast<const char*>(wav.data()), wav.size()));
+}
+
+// The mark is only ever the first member, so a book page that contains the same words is not mistaken for it.
+bool isSpoken(const std::string& body) {
+  return body.size() > sizeof(VOICE_MARK) && body.compare(1, sizeof(VOICE_MARK) - 1, VOICE_MARK) == 0;
+}
+
+bool loadVoiceBase64(std::string& audio) {
+  std::string wav;
+  audio.clear();
+  if (!Storage.exists(VOICE_PATH) || !Storage.readFileToString("ASK", VOICE_PATH, VOICE_CAP, wav)) return false;
+  audio.reserve(wav.size() / 3 * 4 + 4);
+  minimux::base64Encode(reinterpret_cast<const uint8_t*>(wav.data()), wav.size(), audio);
+  return !audio.empty();
+}
+
+std::string withAudio(const std::string& body, const std::string& audio) {
+  std::string out;
+  out.reserve(body.size() + audio.size() + 16);
+  out += "{\"audio\":\"";
+  out += audio;
+  out += '"';
+  out.append(body, sizeof(VOICE_MARK), std::string::npos);  // the rest, from the comma or the closing brace
+  return out;
+}
+
+bool makeSpokenFollowUp(std::string& body) {
+  if (!makeFollowUp(body, "")) return false;
+  body = std::string("{") + VOICE_MARK + (body == "{}" ? "" : ",") + body.substr(1);
+  return true;
+}
+
 bool makeFollowUp(std::string& body, const std::string& typed) {
   JsonDocument doc;
   if (deserializeJson(doc, body) != DeserializationError::Ok || !doc.is<JsonObject>()) {
     LOG_ERR("ASK", "Saved request is not valid JSON");
     return false;
   }
-  doc["text"] = typed;
+  if (typed.empty()) {
+    doc.remove("text");
+  } else {
+    doc["text"] = typed;
+  }
   doc.remove("audio");
+  doc.remove("voice");
   if (doc["reading"].is<JsonObject>()) doc["reading"].remove("preset");
   std::string out;
   serializeJson(doc, out);

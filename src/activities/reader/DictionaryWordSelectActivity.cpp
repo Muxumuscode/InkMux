@@ -31,8 +31,25 @@
 #include "fontIds.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryActivityUtils.h"
+#include "xray/XRayBook.h"
+
+// Where the time of selecting a word goes, in the serial log of a test build:
+// -DCROSSINK_PAGE_TURN_TIMING=1, the flag of the reader's own timing lines.
+#ifndef CROSSINK_PAGE_TURN_TIMING
+#define CROSSINK_PAGE_TURN_TIMING 0
+#endif
 
 namespace {
+
+#if CROSSINK_PAGE_TURN_TIMING
+// kind: first (the page was still in the frame buffer), move (the highlight
+// alone was redrawn) or full (the page was drawn again). draw is this screen's
+// work, show the display driver's frame.
+void logFrameTiming(const char* kind, const unsigned long startedAtMs, const unsigned long drawnAtMs) {
+  LOG_INF("DICT", "Word select frame ms: kind=%s draw=%lu show=%lu", kind, drawnAtMs - startedAtMs,
+          millis() - drawnAtMs);
+}
+#endif
 
 // Soft-hyphen U+00AD encoded as 2 UTF-8 bytes. Layout (ParsedText.cpp:19)
 // strips these before measurement, so we mirror that here — otherwise
@@ -164,7 +181,15 @@ void DictionaryWordSelectActivity::onEnter() {
   mappedInput.setReaderTouchscreenOverride(true);
   ignoreInitialBackRelease_ = mappedInput.isPressed(MappedInputManager::Button::Back);
   const bool consumeInitialConfirm = mappedInput.isPressed(MappedInputManager::Button::Confirm);
-  if (!buildWorkingSet(consumeInitialConfirm)) {
+#if CROSSINK_PAGE_TURN_TIMING
+  const unsigned long buildStartedAtMs = millis();
+#endif
+  const bool built = buildWorkingSet(consumeInitialConfirm);
+#if CROSSINK_PAGE_TURN_TIMING
+  LOG_INF("DICT", "Word select ms: build=%lu words=%u rows=%u ok=%d", millis() - buildStartedAtMs,
+          static_cast<unsigned>(workingSet_.wordCount), static_cast<unsigned>(workingSet_.rowCount), built ? 1 : 0);
+#endif
+  if (!built) {
     if (workingSetMemoryError_) {
       GUI.drawPopup(renderer, tr(STR_MEMORY_ERROR));
       delay(1000);
@@ -1003,7 +1028,7 @@ void DictionaryWordSelectActivity::showTouchSelectionActions(std::string phrase,
   int x = 0, y = 0;
   ignoreTouchUntilRelease_ = mappedInput.isScreenTouchHeld(x, y);
   touchSelectionActive_ = true;
-  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
+  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str()) || xray::hasActiveBook();
   forceFullRepaintOnNextRender();
   requestUpdate();
 }
@@ -1123,7 +1148,7 @@ void DictionaryWordSelectActivity::updateTouchDrag() {
   applyWordHoldAction_ = false;
   hasPendingClippingRequest_ = false;
   captureClippingRequest();
-  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str());
+  touchLookupEnabled_ = Dictionary::exists(cachePath.c_str()) || xray::hasActiveBook();
   if (applyAction && ((wordHoldAction_ == CrossPointSettings::WORD_HOLD_LOOKUP && touchLookupEnabled_) ||
                       (wordHoldAction_ == CrossPointSettings::WORD_HOLD_CLIP && hasPendingClippingRequest_))) {
     lock.unlock();
@@ -1392,6 +1417,9 @@ void DictionaryWordSelectActivity::loop() {
 }
 
 void DictionaryWordSelectActivity::render(RenderLock&&) {
+#if CROSSINK_PAGE_TURN_TIMING
+  const unsigned long renderStartedAtMs = millis();
+#endif
   const int lineHeight = renderer.getLineHeight(SETTINGS.getReaderFontId());
   const int currIdx = navigator.getCurrentFlatIndex();
   const bool foregroundBlack = ReaderUtils::readerForegroundBlack();
@@ -1409,7 +1437,13 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
       // transition failures on consecutive fast partial refreshes, so it's intentionally not
       // wired up here. The savings come from skipping page->render, which dominates the
       // pre-optimization cost; the full push at the end is a hardware floor (~444ms).
+#if CROSSINK_PAGE_TURN_TIMING
+      const unsigned long drawnAtMs = millis();
+#endif
       ReaderUtils::displayTextSelection(renderer);
+#if CROSSINK_PAGE_TURN_TIMING
+      logFrameTiming("move", renderStartedAtMs, drawnAtMs);
+#endif
       prevHighlightIdx_ = currIdx;
       return;
     }
@@ -1461,7 +1495,13 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 #if CROSSINK_APP_CAP_TOUCH
       drawTouchSelection();
 #endif
+#if CROSSINK_PAGE_TURN_TIMING
+      const unsigned long drawnAtMs = millis();
+#endif
       ReaderUtils::displayTextSelection(renderer);
+#if CROSSINK_PAGE_TURN_TIMING
+      logFrameTiming("first", renderStartedAtMs, drawnAtMs);
+#endif
       prevHighlightIdx_ = currIdx;
       nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;
       return;
@@ -1530,7 +1570,13 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
 #if CROSSINK_APP_CAP_TOUCH
   drawTouchSelection();
 #endif
+#if CROSSINK_PAGE_TURN_TIMING
+  const unsigned long drawnAtMs = millis();
+#endif
   ReaderUtils::displayTextSelection(renderer);
+#if CROSSINK_PAGE_TURN_TIMING
+  logFrameTiming("full", renderStartedAtMs, drawnAtMs);
+#endif
 
   prevHighlightIdx_ = currIdx;
   nextRenderMode_ = snapshotPrimed ? RenderMode::Differential : RenderMode::FullPage;

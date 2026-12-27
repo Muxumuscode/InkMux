@@ -228,7 +228,16 @@ bool HalClock::syncFromNTP() {
   const uint8_t month = static_cast<uint8_t>(timeinfo.tm_mon + 1);
   const uint8_t day = static_cast<uint8_t>(timeinfo.tm_mday);
   const uint8_t weekday = static_cast<uint8_t>(timeinfo.tm_wday + 1);
-  if (!writeDateTimeToRTC(year, month, day, weekday, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec)) {
+  bool written = writeDateTimeToRTC(year, month, day, weekday, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // One retry: on the Metalio Plus the shared I2C bus has NACKed this write
+  // while WiFi was busy.
+  if (!written) {
+    delay(10);
+    written = writeDateTimeToRTC(year, month, day, weekday, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec);
+  }
+#endif
+  if (!written) {
     return false;
   }
 

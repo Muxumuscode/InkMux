@@ -57,6 +57,7 @@ constexpr int HEADER_CONTROL_GAP = 10;
 constexpr int FOOTER_HEIGHT = 28;
 constexpr int GRID_COLUMNS = 3;
 constexpr int GRID_PAGE_SIZE = 9;
+static_assert(GRID_PAGE_SIZE <= static_cast<int>(HomeCoverCache::MAX_COVERS));
 constexpr int GRID_GAP = 8;
 constexpr int GRID_SELECTION_PADDING = 4;
 constexpr int GRID_SELECTION_OUTLINE_GAP = 2;
@@ -85,6 +86,26 @@ bool hasValidGridThumb(const std::string& path, const int width, const int heigh
   return valid;
 }
 
+#if CROSSPOINT_GRAY_UI_FULL_TONE
+// A grid thumbnail from before it carried a gray copy is made again once, as
+// Home does for its own sizes.
+bool gridThumbWantsGrayCopy(const std::string& path) { return Bitmap::lacksGrayCopy(path); }
+#else
+bool gridThumbWantsGrayCopy(const std::string&) { return false; }
+#endif
+
+// The Metalio E-Ink 4 Plus draws the Library's covers in grays and has two
+// pairs of keys that both arrive as Up and Down. Its cover grid keeps the drawn
+// covers between frames, cleans the panel when the page of covers changes, and
+// moves by a row with the volume keys and by a cover with the bezel's keys.
+bool plusCoverGrid() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return BoardConfig::isMetalioEInk4Plus();
+#else
+  return false;
+#endif
+}
+
 int headerControlRightInset() {
   const auto& metrics = UITheme::getInstance().getMetrics();
   // Inline battery themes need a separate lane for the options button.
@@ -95,7 +116,8 @@ int headerControlRightInset() {
 LibraryActivity::LibraryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : Activity("Library", renderer, mappedInput),
       uiTarget(makeUiTarget(renderer)),
-      app(uiTarget, uiTarget.deviceContext()) {}
+      app(uiTarget, uiTarget.deviceContext()),
+      gridCoverCache(renderer) {}
 
 void LibraryActivity::onEnter() {
   {
@@ -167,6 +189,7 @@ void LibraryActivity::onEnter() {
       loadGridProgress();
     }
     ignoreConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
+    cleanRefreshPending = plusCoverGrid();
     requestUpdate();
   }
 }
@@ -613,6 +636,8 @@ void LibraryActivity::reloadAfterBookAction() {
   loadedGridPageStart = -1;
   nextGridCoverRow = -1;
   gridProgressRow = -1;
+  // The action may have removed a book or its thumbnails.
+  gridCoverCache.invalidate();
   loadGridProgress();
   requestUpdate();
 }
@@ -868,8 +893,16 @@ void LibraryActivity::latchInput() {
     ignoreBackRelease = false;
   }
   if (mappedInput.hasTouchHardware()) {
-    buttonNavigator.onNextRelease([&] { queueInput(Type::Next); });
-    buttonNavigator.onPreviousRelease([&] { queueInput(Type::Previous); });
+    // In the cover grid a volume key moves by a row; a bezel key, which comes
+    // in as the same button, by a cover.
+    const bool rows = plusCoverGrid() && gridEnabled();
+    using Button = MappedInputManager::Button;
+    buttonNavigator.onNextRelease(
+        // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
+        [&] { queueInput(rows && !mappedInput.upDownPressIsBezelKey(Button::Down) ? Type::RowDown : Type::Next); });
+    buttonNavigator.onPreviousRelease(
+        // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
+        [&] { queueInput(rows && !mappedInput.upDownPressIsBezelKey(Button::Up) ? Type::RowUp : Type::Previous); });
     buttonNavigator.onNextContinuous([&] { queueInput(Type::NextPage); });
     buttonNavigator.onPreviousContinuous([&] { queueInput(Type::PreviousPage); });
   } else {
@@ -997,8 +1030,10 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     if (gridEnabled()) {
       const int lastPage = rowCount() > 0 ? ((rowCount() - 1) / GRID_PAGE_SIZE) * GRID_PAGE_SIZE : 0;
       const bool nextPage = swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Left;
+      const int pageBefore = gridPageStart;
       gridPageStart = std::clamp(gridPageStart + (nextPage ? GRID_PAGE_SIZE : -GRID_PAGE_SIZE), 0, lastPage);
       if (rowCount() > 0) selection = CONTROL_COUNT + gridPageStart;
+      if (gridPageStart != pageBefore) cleanRefreshPending = plusCoverGrid();
       loadedGridPageStart = -1;
       nextGridCoverRow = -1;
       gridProgressRow = -1;
@@ -1042,6 +1077,7 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
         if (nextPage != gridPageStart) {
           loadedGridPageStart = -1;
           nextGridCoverRow = -1;
+          cleanRefreshPending = plusCoverGrid();
         }
         gridPageStart = nextPage;
       }
@@ -1055,6 +1091,25 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     requestUpdate();
   };
   if (mappedInput.hasTouchHardware()) {
+    if (input.type == Type::RowDown || input.type == Type::RowUp) {
+      // The header controls are the row above the first covers, and the grid
+      // wraps from its last row to them as a move by one cover does.
+      const bool down = input.type == Type::RowDown;
+      const int books = rowCount();
+      const int book = selection - CONTROL_COUNT;
+      int next = down ? ButtonNavigator::nextIndex(selection, count) : ButtonNavigator::previousIndex(selection, count);
+      if (gridEnabled() && books > 0) {
+        if (book < 0) {
+          next = CONTROL_COUNT + (down ? std::min(gridPageStart, books - 1) : books - 1);
+        } else if (down) {
+          const bool lastLine = book / GRID_COLUMNS == (books - 1) / GRID_COLUMNS;
+          next = lastLine ? 0 : CONTROL_COUNT + std::min(book + GRID_COLUMNS, books - 1);
+        } else {
+          next = book >= GRID_COLUMNS ? selection - GRID_COLUMNS : CONTROL_COUNT - 1;
+        }
+      }
+      move(next);
+    }
     if (input.type == Type::Next) move(ButtonNavigator::nextIndex(selection, count));
     if (input.type == Type::Previous) move(ButtonNavigator::previousIndex(selection, count));
     const int page = gridEnabled() ? GRID_PAGE_SIZE : listNav.pageRowsFor(rowCount());
@@ -1469,6 +1524,73 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
   }
 
   const int selectedRow = selection - CONTROL_COUNT;
+  if (plusCoverGrid()) {
+    if (!gridCoverCacheStarted) {
+      gridCoverCache.begin();
+      gridCoverCacheStarted = true;
+    }
+    gridCoverCache.prepare();
+  }
+
+  const int visible = std::min(GRID_PAGE_SIZE, count - gridPageStart);
+  for (int slot = 0; slot < visible; ++slot) {
+    const int row = gridPageStart + slot;
+    const int col = slot % GRID_COLUMNS;
+    const int line = slot / GRID_COLUMNS;
+    const fui::Rect cell{static_cast<int16_t>(area.x + col * (cellWidth + GRID_GAP)),
+                         static_cast<int16_t>(area.y + line * (cellHeight + GRID_GAP)), cellWidth, cellHeight};
+    const int16_t x = static_cast<int16_t>(cell.x + (cell.width - coverWidth) / 2);
+    const int16_t y = static_cast<int16_t>(cell.y + (cell.height - coverHeight) / 2);
+    bool drawn = false;
+    const bool available = readBook(row, rowScratch);
+    if (available) {
+      const RecentBook* recent = recentBookForPath(rowScratch.path);
+      if (recent && !recent->coverBmpPath.empty()) {
+        // A kept slot belongs to one book; another page, sort or filter puts a
+        // different book there.
+        const fui::Rect coverRect{x, y, coverWidth, coverHeight};
+        const auto key = static_cast<uint32_t>(std::hash<std::string>{}(recent->coverBmpPath));
+        if (gridCoverKeys[slot] != key) {
+          gridCoverCache.invalidate(static_cast<size_t>(slot));
+          gridCoverKeys[slot] = key;
+        }
+        drawn = gridCoverCache.restore(coverRect, static_cast<size_t>(slot));
+        if (!drawn) {
+          const std::string path = UITheme::getCoverThumbPath(recent->coverBmpPath, coverWidth, coverHeight);
+          if (!path.empty() && Storage.exists(path.c_str())) {
+            FsFile file;
+            if (Storage.openFileForRead("LIB", path, file)) {
+              Bitmap bitmap(file);
+              if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0)
+                drawn = renderer.drawBitmap(bitmap, x, y, coverWidth, coverHeight);
+              file.close();
+            }
+          }
+          if (drawn) gridCoverCache.store(coverRect, static_cast<size_t>(slot));
+        }
+      }
+    }
+    if (!drawn) {
+      renderer.fillRoundedRect(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
+      if (coverWidth >= 36 && coverHeight >= 36)
+        drawLucideIcon(renderer, icon_book_marked_32, x + (coverWidth - 32) / 2, y + (coverHeight - 32) / 2);
+    }
+    renderer.maskRoundedRectOutsideCorners(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
+    renderer.drawRoundedRect(x, y, coverWidth, coverHeight, 2, GRID_COVER_CORNER_RADIUS, true);
+    if (row == selectedRow) {
+      renderer.drawRoundedRect(x - GRID_SELECTION_PADDING, y - GRID_SELECTION_PADDING,
+                               coverWidth + 2 * GRID_SELECTION_PADDING, coverHeight + 2 * GRID_SELECTION_PADDING, 3,
+                               GRID_COVER_CORNER_RADIUS + GRID_SELECTION_PADDING, true);
+      renderer.drawRoundedRect(
+          x - GRID_SELECTION_OUTER_INSET, y - GRID_SELECTION_OUTER_INSET, coverWidth + 2 * GRID_SELECTION_OUTER_INSET,
+          coverHeight + 2 * GRID_SELECTION_OUTER_INSET, 1, GRID_COVER_CORNER_RADIUS + GRID_SELECTION_OUTER_INSET, true);
+    }
+    if (available)
+      screen.frame().hit(cell, ACTION_ROW, static_cast<int16_t>(row), fui::InputTouch | fui::InputLongPress);
+  }
+
+  // The title is drawn after the covers: a kept cover is put back as whole
+  // framebuffer bytes, a few pixels wider than the cover itself.
   if (selectedRow >= gridPageStart && selectedRow < gridPageStart + GRID_PAGE_SIZE && selectedRow < count &&
       readBook(selectedRow, rowScratch)) {
     const bool hasProgress = gridProgressRow == selectedRow && RecentBookProgress::hasPercent(gridProgress);
@@ -1497,51 +1619,6 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
           subtitleScratch.c_str(), style);
   }
 
-  const int visible = std::min(GRID_PAGE_SIZE, count - gridPageStart);
-  for (int slot = 0; slot < visible; ++slot) {
-    const int row = gridPageStart + slot;
-    const int col = slot % GRID_COLUMNS;
-    const int line = slot / GRID_COLUMNS;
-    const fui::Rect cell{static_cast<int16_t>(area.x + col * (cellWidth + GRID_GAP)),
-                         static_cast<int16_t>(area.y + line * (cellHeight + GRID_GAP)), cellWidth, cellHeight};
-    const int16_t x = static_cast<int16_t>(cell.x + (cell.width - coverWidth) / 2);
-    const int16_t y = static_cast<int16_t>(cell.y + (cell.height - coverHeight) / 2);
-    bool drawn = false;
-    const bool available = readBook(row, rowScratch);
-    if (available) {
-      const RecentBook* recent = recentBookForPath(rowScratch.path);
-      if (recent && !recent->coverBmpPath.empty()) {
-        const std::string path = UITheme::getCoverThumbPath(recent->coverBmpPath, coverWidth, coverHeight);
-        if (!path.empty() && Storage.exists(path.c_str())) {
-          FsFile file;
-          if (Storage.openFileForRead("LIB", path, file)) {
-            Bitmap bitmap(file);
-            if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0)
-              drawn = renderer.drawBitmap(bitmap, x, y, coverWidth, coverHeight);
-            file.close();
-          }
-        }
-      }
-    }
-    if (!drawn) {
-      renderer.fillRoundedRect(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
-      if (coverWidth >= 36 && coverHeight >= 36)
-        drawLucideIcon(renderer, icon_book_marked_32, x + (coverWidth - 32) / 2, y + (coverHeight - 32) / 2);
-    }
-    renderer.maskRoundedRectOutsideCorners(x, y, coverWidth, coverHeight, GRID_COVER_CORNER_RADIUS, Color::White);
-    renderer.drawRoundedRect(x, y, coverWidth, coverHeight, 2, GRID_COVER_CORNER_RADIUS, true);
-    if (row == selectedRow) {
-      renderer.drawRoundedRect(x - GRID_SELECTION_PADDING, y - GRID_SELECTION_PADDING,
-                               coverWidth + 2 * GRID_SELECTION_PADDING, coverHeight + 2 * GRID_SELECTION_PADDING, 3,
-                               GRID_COVER_CORNER_RADIUS + GRID_SELECTION_PADDING, true);
-      renderer.drawRoundedRect(
-          x - GRID_SELECTION_OUTER_INSET, y - GRID_SELECTION_OUTER_INSET, coverWidth + 2 * GRID_SELECTION_OUTER_INSET,
-          coverHeight + 2 * GRID_SELECTION_OUTER_INSET, 1, GRID_COVER_CORNER_RADIUS + GRID_SELECTION_OUTER_INSET, true);
-    }
-    if (available)
-      screen.frame().hit(cell, ACTION_ROW, static_cast<int16_t>(row), fui::InputTouch | fui::InputLongPress);
-  }
-
   if (pageCount > 1) {
     constexpr int dotSize = 6;
     constexpr int dotGap = 8;
@@ -1564,7 +1641,11 @@ void LibraryActivity::loadGridPageCovers() {
     nextGridCoverRow = gridPageStart;
     gridCoverAdded = false;
   }
-  if (nextGridCoverRow < pageEnd && loadGridCover(nextGridCoverRow++)) gridCoverAdded = true;
+  if (nextGridCoverRow < pageEnd && loadGridCover(nextGridCoverRow++)) {
+    gridCoverAdded = true;
+    // The row just advanced past is the one whose thumbnail was made.
+    gridCoverCache.invalidate(static_cast<size_t>(nextGridCoverRow - 1 - gridPageStart));
+  }
   if (nextGridCoverRow >= pageEnd) {
     loadedGridPageStart = gridPageStart;
     nextGridCoverRow = -1;
@@ -1579,14 +1660,19 @@ bool LibraryActivity::loadGridCover(const int row) {
   if (!recent || recent->coverState == RecentBook::CoverState::Missing) return false;
   if (!FsHelpers::hasEpubExtension(book.path) && !FsHelpers::hasXtcExtension(book.path)) return false;
   const std::string thumbPath = UITheme::getCoverThumbPath(recent->coverBmpPath, gridCoverWidth, gridCoverHeight);
-  if (hasValidGridThumb(thumbPath, gridCoverWidth, gridCoverHeight)) return false;
+  const bool upToDate = !gridThumbWantsGrayCopy(thumbPath);
+  // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
+  if (upToDate && hasValidGridThumb(thumbPath, UITheme::coverThumbPixels(gridCoverWidth),
+                                    UITheme::coverThumbPixels(gridCoverHeight)))
+    return false;
   if (FsHelpers::hasEpubExtension(book.path)) {
     Epub epub(book.path, "/.crosspoint");
     if (!epub.load(true, true, Epub::XLocationLoadMode::Skip)) {
       LOG_ERR("LIB", "Cannot load EPUB cover for %s", book.path.c_str());
       return false;
     }
-    if (epub.generateThumbBmp(gridCoverWidth, gridCoverHeight, &renderer, SETTINGS.getReaderFontId())) {
+    if (epub.generateThumbBmp(UITheme::coverThumbPixels(gridCoverWidth), UITheme::coverThumbPixels(gridCoverHeight),
+                              &renderer, SETTINGS.getReaderFontId())) {
       if (!RECENT_BOOKS.updateBook(book.path, recent->title, recent->author, epub.getThumbBmpPath(),
                                    recent->coverState))
         LOG_ERR("LIB", "Cannot update EPUB cover path for %s", book.path.c_str());
@@ -1603,7 +1689,8 @@ bool LibraryActivity::loadGridCover(const int row) {
     LOG_ERR("LIB", "Cannot load XTC cover for %s", book.path.c_str());
     return false;
   }
-  if (!xtc.generateThumbBmp(gridCoverWidth, gridCoverHeight)) return false;
+  if (!xtc.generateThumbBmp(UITheme::coverThumbPixels(gridCoverWidth), UITheme::coverThumbPixels(gridCoverHeight)))
+    return false;
   if (!RECENT_BOOKS.updateBook(book.path, recent->title, recent->author, xtc.getThumbBmpPath(), recent->coverState))
     LOG_ERR("LIB", "Cannot update XTC cover path for %s", book.path.c_str());
   return true;
@@ -1654,7 +1741,11 @@ void LibraryActivity::render(RenderLock&&) {
   if (pendingCacheDeletedFeedback) {
     GUI.drawPopup(renderer, tr(STR_BOOK_CACHE_DELETED));
   } else {
-    renderer.displayBuffer();
+    // A changed-pixels update leaves traces of the screen before, and of the
+    // covers of the page before, under the new one.
+    const bool clean = cleanRefreshPending;
+    cleanRefreshPending = false;
+    renderer.displayBuffer(clean ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   }
   recentBadgeIdleSince = millis();
 }

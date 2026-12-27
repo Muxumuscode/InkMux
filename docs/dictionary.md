@@ -5,6 +5,8 @@ nav_order: 5
 
 # Dictionary
 
+A book with an [X-Ray](./xray.md) sidecar answers a lookup of one of its names with a card first; the dictionary answers every other word.
+
 > [!TIP]
 > For the best experience, prepare your dictionary on a computer using CrossInk's web companion tool [Inky](https://inky.crossink.dev/#dictionary-tools). It prepares the files for faster lookups. A dictionary you have not prepared also works if its `.idx` file is uncompressed: the first lookup may take longer while the reader prepares it.
 
@@ -66,7 +68,12 @@ The **Look Up Word** option in the reader menu is only visible when a dictionary
 ### Touchscreen
 
 In an EPUB with the touchscreen enabled, touch and hold a
-word for about one second, then lift your finger to open its definition.
+word until it is highlighted, then lift your finger to open its definition.
+**Settings > Controls > Taps & Gestures > Long-press Time** sets how long
+that hold is: 0.3, 0.5, 0.7 or 1.0 seconds. It starts at one second, and at
+0.3 seconds on the Metalio E-Ink 4 Plus. A tap that rests on the page for
+longer than this selects a word instead of turning the page, so choose a
+longer time if that happens to you.
 Under **Settings > Controls > Taps & Gestures > Long-press Text**, choose
 **Clip** to save the word immediately or **Ask** to show the floating
 **Look Up** and **Clip** toolbar. Dragging across words opens the toolbar
@@ -79,7 +86,7 @@ is available without a dictionary; **Look Up** is disabled until one is active.
 The toolbar sits near the selection and hides while you drag. Press **Back** to clear the range,
 or tap outside the selection and toolbar to return to reading.
 
-From a definition, touch and hold a word for about one second to start another
+From a definition, touch and hold a word for the same Long-press Time to start another
 lookup. Keep holding and drag to select a phrase, then lift your finger to look
 it up. Once word selection is open, touching a word starts the range
 immediately.

@@ -8,9 +8,13 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "minimux/Voice.h"
 #include "util/ButtonNavigator.h"
 
 struct Rect;
+namespace AskMini {
+struct Config;
+}
 namespace freeink {
 class SecureHttpClient;
 }
@@ -45,7 +49,7 @@ class AskMiniActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
   bool preventAutoSleep() override {
-    return state == State::Joining || state == State::Asking || state == State::Syncing;
+    return state == State::Joining || state == State::Asking || state == State::Syncing || speaker.busy();
   }
 
  private:
@@ -117,10 +121,18 @@ class AskMiniActivity final : public Activity {
   void releaseBookLook();
   void drawLine(int font, int x, int width, int y, const std::string& text, EpdFontFamily::Style style,
                 bool endsParagraph) const;
-  void sendFollowUp(const std::string& typed);
+  void sendFollowUp(const std::string& typed);  // empty: the recording just made
+  // Voice (minimux/Voice.h). While the speaker is busy it owns `http`, and the button under the answer stops it.
+  minimux::Voice::Speaker speaker;
+  bool spoken = false;       // the question being answered was spoken
+  bool wasSpeaking = false;  // what the button on the screen says
+  void speakAnswer(const AskMini::Config& config, const std::string& speech);
+  void askMoreByVoice();
+  void askMoreByKeyboard();
   Rect askMoreRect() const;  // the touch button under the answer
   // The button under the text: "Ask more", or "Continue" on the story screen.
   const char* buttonLabel() const {
+    if (wasSpeaking) return tr(STR_ASK_VOICE_STOP);
     if (syncRun) return tr(STR_CONTINUE);
     if (mode != Mode::Story) return tr(STR_ASK_MINI_FOLLOW_UP);
     return storyOnline.empty() ? tr(STR_CONTINUE) : storyOnline.c_str();

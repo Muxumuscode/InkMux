@@ -20,6 +20,10 @@ def configure_rom_libc(env):
         return
 
     chip = env.BoardConfig().get("build.mcu")
+    # The ESP32-S31 (Metalio E-Ink 4 Plus) links as it did before this script:
+    # its ROM libc entry points have not been checked on a device.
+    if chip == "esp32s31":
+        return
     if chip not in ROM_SCRIPTS:
         raise RuntimeError(f"No cache-safe memcpy mapping configured for {chip}")
 

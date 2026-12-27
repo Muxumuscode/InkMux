@@ -15,6 +15,12 @@
 #include "BitmapHelpers.h"
 #include "Memory.h"
 
+// HalDisplay.h defines this for the firmware; the simulator and the host tests
+// bring their own HalDisplay.h, which knows no gray UI.
+#ifndef CROSSPOINT_GRAY_UI
+#define CROSSPOINT_GRAY_UI 0
+#endif
+
 // ============================================================================
 // IMAGE PROCESSING OPTIONS - Same as JpegToBmpConverter for consistency
 // ============================================================================
@@ -490,7 +496,11 @@ static void convertScanlineToGray(const PngDecodeContext& ctx, uint8_t* grayRow)
 
 bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOut, int targetWidth, int targetHeight,
                                                    bool oneBit, bool crop, bool adaptiveContain,
-                                                   ImageToneProfile toneProfile, MonoDither monoDither) {
+                                                   ImageToneProfile toneProfile, MonoDither monoDither,
+                                                   bool gray8Requested) {
+  // 8-bit output is used only for the gray copies stored after covers and thumbnails, on gray-UI builds.
+  // Like USE_8BIT_OUTPUT it writes undithered rows, and oneBit takes precedence over it.
+  const bool eightBit = (USE_8BIT_OUTPUT || (CROSSPOINT_GRAY_UI && gray8Requested)) && !oneBit;
   // Verify PNG signature
   uint8_t sig[8];
   if (pngFile.read(sig, 8) != 8 || memcmp(sig, PNG_SIGNATURE, 8) != 0) {
@@ -667,7 +677,7 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
 
   // Write BMP header
   int bytesPerRow;
-  if (USE_8BIT_OUTPUT && !oneBit) {
+  if (eightBit) {
     writeBmpHeader8bit(bmpOut, outWidth, outHeight);
     bytesPerRow = (outWidth + 3) / 4 * 4;
   } else if (oneBit) {
@@ -700,7 +710,7 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
       LOG_ERR("PNG", "OOM: Atkinson1BitDitherer or row buffers");
       return false;
     }
-  } else if (!USE_8BIT_OUTPUT) {
+  } else if (!eightBit) {
     if (USE_ATKINSON) {
       atkinsonDitherer = makeUniqueNoThrow<AtkinsonDitherer>(outWidth, toneProfile);
       if (!atkinsonDitherer || !atkinsonDitherer->isValid()) {
@@ -751,7 +761,7 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
       // Direct output (no scaling)
       memset(rowBuffer, 0, bytesPerRow);
 
-      if (USE_8BIT_OUTPUT && !oneBit) {
+      if (eightBit) {
         for (int x = 0; x < outWidth; x++) {
           rowBuffer[x] = adjustPixel(grayRow[x]);
         }
@@ -823,7 +833,7 @@ bool PngToBmpConverter::pngFileToBmpStreamInternal(FsFile& pngFile, Print& bmpOu
       while (srcY_fp >= nextOutY_srcStart && currentOutY < outHeight) {
         memset(rowBuffer, 0, bytesPerRow);
 
-        if (USE_8BIT_OUTPUT && !oneBit) {
+        if (eightBit) {
           for (int x = 0; x < outWidth; x++) {
             const uint8_t gray = (rowCount[x] > 0) ? (rowAccum[x] / rowCount[x]) : 0;
             rowBuffer[x] = adjustPixel(gray);
@@ -901,4 +911,19 @@ bool PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(FsFile& pngFile, Print& b
                                                        MonoDither monoDither) {
   return pngFileToBmpStreamInternal(pngFile, bmpOut, targetMaxWidth, targetMaxHeight, true, true, adaptiveContain,
                                     ImageToneProfile::Legacy, monoDither);
+}
+
+// The 8-bit grayscale twin of pngFileToBmpStream: same size and crop
+bool PngToBmpConverter::pngFileToGray8BmpStream(FsFile& pngFile, Print& bmpOut, bool crop) {
+  const int targetWidth = display.getDisplayHeight();
+  const int targetHeight = display.getDisplayWidth();
+  return pngFileToBmpStreamInternal(pngFile, bmpOut, targetWidth, targetHeight, false, crop, false,
+                                    ImageToneProfile::Legacy, MonoDither::Atkinson, true);
+}
+
+// Convert to an 8-bit grayscale BMP of the same size and crop as the 1-bit thumbnail
+bool PngToBmpConverter::pngFileToGray8BmpStreamWithSize(FsFile& pngFile, Print& bmpOut, int targetMaxWidth,
+                                                        int targetMaxHeight, bool adaptiveContain) {
+  return pngFileToBmpStreamInternal(pngFile, bmpOut, targetMaxWidth, targetMaxHeight, false, true, adaptiveContain,
+                                    ImageToneProfile::Legacy, MonoDither::Atkinson, true);
 }

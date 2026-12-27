@@ -43,6 +43,10 @@ class FontInstaller {
   /// way ensureFamilyDir does (existing install dir, else default-write root).
   static void buildFontPath(const char* family, const char* filename, char* outBuf, size_t outBufSize);
 
+  /// Remove the .cpfont packs from a family's folder in either root, keeping
+  /// its other files. Used when a scalable download replaces a bitmap family.
+  bool removeBitmapFiles(const char* familyName);
+
   /// Delete a family directory and all .cpfont files in it.
   /// If the deleted family is the active reader font, clears the setting.
   Error deleteFamily(const char* familyName);

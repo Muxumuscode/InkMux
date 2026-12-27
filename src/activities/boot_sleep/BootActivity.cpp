@@ -32,6 +32,8 @@ bool isBootImagePath(const std::string& path) { return FsHelpers::hasBmpExtensio
 // Letterboxed/centered draw matching BmpViewerActivity's simple centering
 // (no crop or invert options — boot has no settings surface of its own).
 void drawCenteredBootBitmap(const GfxRenderer& renderer, Bitmap& bitmap) {
+  // The image is panel pixels: fit and place it in them on a board with a UI scale.
+  const GfxRenderer::PhysicalScope physical(renderer);
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
   int x, y;

@@ -10,6 +10,10 @@ struct ScreenInsets {
   static constexpr uint8_t MAX_CORNER = 96;
 #if defined(FREEINK_DEVICE_STICKY) && FREEINK_DEVICE_STICKY
   std::array<uint8_t, 4> edges{{0, 0, 0, 0}};  // Top, right, bottom, left.
+#elif !defined(SIMULATOR) && defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The SDK profile's {2, 2, 12, 2} panel pixels in UI units (scale 1.5); the
+  // case covers the bottom edge.
+  std::array<uint8_t, 4> edges{{1, 1, 8, 1}};
 #else
   std::array<uint8_t, 4> edges{{9, 3, 3, 3}};
 #endif

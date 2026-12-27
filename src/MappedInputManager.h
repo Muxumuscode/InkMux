@@ -112,7 +112,20 @@ class MappedInputManager {
   // when a destination activity must consume the release of the button that
   // opened it.
   bool isPhysicalPressed(Button button) const;
+  // Left, Right, Up and Down by where the keys sit with the page turned. On a
+  // book page of the Metalio E-Ink 4 Plus this ignores its Orientation Aware
+  // switches, for screens that move a cursor and not through pages. On every
+  // other board, and in menus, these are the plain queries.
+  bool wasReleasedByPlace(Button button) const;
+  bool isPressedByPlace(Button button) const;
+  // Metalio E-Ink 4 Plus: the bezel's page keys and the volume keys arrive as
+  // the same Up and Down. True when the press of `button` (Up or Down) that is
+  // down, or was released last, came from a bezel key. False on other boards.
+  bool upDownPressIsBezelKey(Button button) const;
   const GfxRenderer& getRenderer() const { return renderer; }
+  // Ownership changed: queued touches must not activate the incoming screen.
+  // Only boards with buffered touch (Metalio) have anything to discard.
+  void discardBufferedTouch() const;
   enum class RowTouch : uint8_t { None, Down, Tap };
   struct TwoFingerTouchStatus {
     uint8_t reportedCount = 0;
@@ -121,6 +134,13 @@ class MappedInputManager {
   };
 
 #if CROSSINK_APP_CAP_TOUCH
+  // True once after discardBufferedTouch() dropped input: Home-key gesture
+  // state kept outside this class (main.cpp's pending single tap) goes with it.
+  bool consumeHomeGestureReset() const {
+    const bool pending = homeGestureResetPending;
+    homeGestureResetPending = false;
+    return pending;
+  }
   bool hasTouch() const;
   bool hasTouchHardware() const;
   // Multi-touch follows the same touch gate as all other screen input,
@@ -129,6 +149,8 @@ class MappedInputManager {
   bool getTwoFingerTouch(int& x1, int& y1, int& x2, int& y2, TwoFingerTouchStatus* status = nullptr) const;
   bool wasCompletedMultiTouchSwipe(CompletedSwipe& swipe) const;
   bool wasCompletedMultiTouchRotation(CompletedRotation& rotation) const;
+  // Two-finger pinch on release (multi-touch boards): scale < 1 in, > 1 out.
+  bool wasPinch(float& scale) const;
   // Report a side-band drag while held and once on release/cancellation.
   bool getEdgeSlideProgress(EdgeSlideProgress& progress);
   void resetEdgeSlide() { edgeSlideSide = EdgeSlide::None; }
@@ -204,12 +226,14 @@ class MappedInputManager {
 #else
   // Keep the no-touch declarations as instance methods to match the touch-enabled API.
   // cppcheck-suppress-begin functionStatic
+  constexpr bool consumeHomeGestureReset() const { return false; }
   constexpr bool hasTouch() const { return false; }
   constexpr bool hasTouchHardware() const { return false; }
   constexpr bool supportsMultiTouch() const { return false; }
   constexpr bool getTwoFingerTouch(int&, int&, int&, int&, TwoFingerTouchStatus* = nullptr) const { return false; }
   constexpr bool wasCompletedMultiTouchSwipe(CompletedSwipe&) const { return false; }
   constexpr bool wasCompletedMultiTouchRotation(CompletedRotation&) const { return false; }
+  constexpr bool wasPinch(float&) const { return false; }
   constexpr bool getEdgeSlideProgress(EdgeSlideProgress&) { return false; }
   constexpr void resetEdgeSlide() {}
   constexpr bool hasHomeKey() const { return false; }
@@ -338,6 +362,18 @@ class MappedInputManager {
 #endif
   mutable bool suppressPhysicalUpRelease = false;
   mutable bool suppressPhysicalDownRelease = false;
+  // BTN_UP/BTN_DOWN bits whose current or last press came from a bezel page
+  // key (Metalio E-Ink 4 Plus) and not from a volume key.
+  mutable uint8_t bezelPageKeys = 0;
+  // Set for the length of one wasReleasedByPlace()/isPressedByPlace() call.
+  mutable bool placeQuery = false;
+  // On a book page the bezel's page keys are the Left/Right pair (previous and
+  // next page), so the side button settings apply to the volume keys alone.
+  // In menus both pairs stay Up/Down.
+  bool bezelKeysActAsFrontPair() const;
+  // Metalio E-Ink 4 Plus, on a book page: hide the release of the key that is
+  // down in this role (Left, Right, Up or Down). False where roles do not apply.
+  bool suppressReaderRoleRelease(Button button);
   static constexpr size_t LABEL_BUFFER_SIZE = 128;
   mutable std::array<std::array<char, LABEL_BUFFER_SIZE>, 4> labelBuffers{};
   // One-frame synthetic releases let a chord route through the existing
@@ -346,6 +382,7 @@ class MappedInputManager {
 #if CROSSINK_APP_CAP_TOUCH
   mutable bool suppressTouchTap = false;
   mutable bool deferredHomeGesture = false;
+  mutable bool homeGestureResetPending = false;
 #endif
 #ifdef SIMULATOR
   std::array<bool, BUTTON_COUNT> simulatorPressed{};

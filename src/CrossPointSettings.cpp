@@ -29,6 +29,11 @@
 #include "util/ReaderStatusBarJson.h"
 #include "util/TwoFingerSwipe.h"
 
+// Only this board has the header: the simulator brings its own HAL.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HalPanelVcom.h>
+#endif
+
 bool CrossPointSettings::fadingFixSupported() {
   const auto board = BoardConfig::ACTIVE.board;
   if (board == BoardConfig::Board::XteinkX4 || board == BoardConfig::Board::XteinkX3) return true;
@@ -273,6 +278,8 @@ const char* CrossPointSettings::getDefaultDeviceName() {
   return "X4 Classic";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
   return "Crossink EEGO A4";
+#elif defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return "CrossInk E-Ink 4 Plus";
 #endif
   if (BoardConfig::isSticky()) return "Sticky";
   if (BoardConfig::isX4Pro()) return "CrossInk X4 Pro";
@@ -373,15 +380,35 @@ void CrossPointSettings::validateReaderFrontButtonMapping(CrossPointSettings& se
   }
 }
 
-uint8_t CrossPointSettings::defaultUiScale() { return UI_SCALE_SMALL; }
+uint8_t CrossPointSettings::defaultUiScale() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  return UI_SCALE_LARGE;
+#else
+  return UI_SCALE_SMALL;
+#endif
+}
 
 uint8_t CrossPointSettings::defaultIndexingMethod() {
+  // The Metalio E-Ink 4 Plus lays out a whole chapter quickly enough that the
+  // exact chapter page count is worth the wait, so it keeps Full Section.
 #if FREEINK_MCU_S3
   return INDEXING_INCREMENTAL;
 #else
   return INDEXING_FULL_SECTION;
 #endif
 }
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool CrossPointSettings::hasPanelVcomRecord() const {
+  return panelVcomRecordMv >= HalPanelVcom::MIN_MV && panelVcomRecordMv <= HalPanelVcom::MAX_MV &&
+         panelVcomRecordMv % 10 == 0;
+}
+
+uint16_t CrossPointSettings::panelVcomTargetMv() const {
+  if (panelVcom != PANEL_VCOM_AUTO) return static_cast<uint16_t>(panelVcom) * 10;
+  return hasPanelVcomRecord() ? panelVcomRecordMv : HalPanelVcom::DEFAULT_MV;
+}
+#endif
 
 uint8_t CrossPointSettings::sleepTimeoutEnumToMinutes(const uint8_t legacyValue) {
   switch (legacyValue) {

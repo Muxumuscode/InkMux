@@ -23,6 +23,46 @@ class ReaderButtonShortcuts {
     uint8_t action = CrossPointSettings::IGNORE;
   };
 
+  // Short-press action of the front pair. Fixed to the page keys everywhere but
+  // on the Metalio E-Ink 4 Plus, whose bezel keys can be given another action.
+  static uint8_t frontShortAction(const bool left) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    return left ? SETTINGS.frontButtonLeftShort : SETTINGS.frontButtonRightShort;
+#else
+    return left ? CrossPointSettings::PREVIOUS_PAGE : CrossPointSettings::PAGE_TURN;
+#endif
+  }
+
+  // A reader calls this on the Confirm release that would open its menu. True
+  // when the Select key (Metalio E-Ink 4 Plus) takes the press for itself: an
+  // update() then reports the action and the reader leaves its menu closed.
+  // With a double-press action set, the first press waits for a second one;
+  // when none follows, its short-press action is reported, Reader Menu included.
+  bool queueSelectShortAction() {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    const bool hasDoublePress = SETTINGS.selectButtonDouble != CrossPointSettings::IGNORE;
+    if (selectTapPending_) {
+      selectTapPending_ = selectSecondDown_ = false;
+      if (hasDoublePress) {
+        selectAction_ = SETTINGS.selectButtonDouble;
+        selectActionQueued_ = true;
+        return true;
+      }
+    }
+    if (hasDoublePress) {
+      selectTapPending_ = true;
+      selectTapAt_ = millis();
+      return true;
+    }
+    if (SETTINGS.selectButtonShort == CrossPointSettings::SIDE_READER_MENU) return false;
+    selectAction_ = SETTINGS.selectButtonShort;
+    selectActionQueued_ = true;
+    return true;
+#else
+    return false;
+#endif
+  }
+
   static QuickLockTrigger quickLockTrigger(const Result& result) {
     if (result.front) return result.up ? QuickLockTrigger::FrontLeftLong : QuickLockTrigger::FrontRightLong;
     if (result.up) return result.longPress ? QuickLockTrigger::SideUpLong : QuickLockTrigger::SideUpShort;
@@ -41,11 +81,35 @@ class ReaderButtonShortcuts {
                                 SETTINGS.sideButtonUpLong);
     Result downResult = updateOne(input, MappedInputManager::Button::Down, false, down_, now,
                                   SETTINGS.sideButtonDownShort, SETTINGS.sideButtonDownLong);
-    Result leftResult = updateOne(input, MappedInputManager::Button::Left, true, left_, now,
-                                  CrossPointSettings::PREVIOUS_PAGE, SETTINGS.frontButtonLeftLong);
+    Result leftResult = updateOne(input, MappedInputManager::Button::Left, true, left_, now, frontShortAction(true),
+                                  SETTINGS.frontButtonLeftLong);
     Result rightResult = updateOne(input, MappedInputManager::Button::Right, false, right_, now,
-                                   CrossPointSettings::PAGE_TURN, SETTINGS.frontButtonRightLong);
+                                   frontShortAction(false), SETTINGS.frontButtonRightLong);
     leftResult.front = rightResult.front = true;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    if (selectTapPending_) {
+      if (input.isPressed(MappedInputManager::Button::Confirm)) {
+        selectSecondDown_ = true;
+      } else if (selectSecondDown_) {
+        // The second press never reached queueSelectShortAction(): the reader
+        // ran its long press. That hold replaces the pending short press.
+        selectTapPending_ = selectSecondDown_ = false;
+      } else if (millis() - selectTapAt_ >= SELECT_DOUBLE_PRESS_MS) {
+        selectTapPending_ = false;
+        selectAction_ = SETTINGS.selectButtonShort;
+        selectActionQueued_ = true;
+      }
+    }
+    if (selectActionQueued_) {
+      // Reported as a plain side press: none of the Select key's actions
+      // depend on which key it was.
+      selectActionQueued_ = false;
+      Result selectResult;
+      selectResult.consumed = selectResult.triggered = true;
+      selectResult.action = selectAction_;
+      return selectResult;
+    }
+#endif
     if (leftResult.triggered) return leftResult;
     if (rightResult.triggered) return rightResult;
     if (upResult.triggered) return upResult;
@@ -64,6 +128,16 @@ class ReaderButtonShortcuts {
   ButtonState down_;
   ButtonState left_;
   ButtonState right_;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Longest pause between the two presses of a double press, as for the Home key's double tap.
+  static constexpr unsigned long SELECT_DOUBLE_PRESS_MS = 300;
+  bool selectActionQueued_ = false;
+  uint8_t selectAction_ = CrossPointSettings::IGNORE;
+  // First press of a possible double press, its release time, and whether the key went down again.
+  bool selectTapPending_ = false;
+  bool selectSecondDown_ = false;
+  unsigned long selectTapAt_ = 0;
+#endif
 
   static Result updateOne(MappedInputManager& input, const MappedInputManager::Button button, const bool up,
                           ButtonState& state, const unsigned long now, const uint8_t shortAction,

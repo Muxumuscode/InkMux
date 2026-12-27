@@ -39,5 +39,12 @@
 #endif
 #endif
 
+// Vibration on touch: the Metalio E-Ink 4 Plus's motor (src/HapticFeedback.h).
+#if !defined(SIMULATOR) && defined(FREEINK_DEVICE_METALIO_EINK4_PLUS) && FREEINK_DEVICE_METALIO_EINK4_PLUS
+#define CROSSINK_APP_CAP_HAPTICS 1
+#else
+#define CROSSINK_APP_CAP_HAPTICS 0
+#endif
+
 // Every button-only reader uses the full-screen menu and its bounded sample preview.
 #define CROSSINK_APP_READER_SAMPLE_PREVIEW (!CROSSINK_APP_CAP_TOUCH)

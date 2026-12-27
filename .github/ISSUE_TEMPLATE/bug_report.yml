@@ -6,7 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report this bug! Please fill out the details below. If you have a feature request, please use the [Discussions](https://github.com/uxjulia/CrossInk/discussions/categories/ideas) feature so that issues focuses only on immediate bugs.
+        Thanks for taking the time to report this bug! Please fill out the details below.
+
+        This form is for the unofficial builds from this repository. For a problem with an official CrossInk release, report it to [CrossInk](https://github.com/uxjulia/CrossInk) instead. For a feature request or a question about these builds, open a blank issue.
 
   - type: dropdown
     id: device-type
@@ -15,13 +17,8 @@ body:
       description: Which device is this affecting?
       options:
         - "--- Select ---"
-        - X4
-        - X3
+        - Metalio E-Ink 4 Plus
         - X4 Pro
-        - X4 Classic
-        - Seeed Sticky
-        - Eego A4/A4 Lite
-        - BOOX Picco
     validations:
       required: true
 
@@ -29,8 +26,8 @@ body:
     id: version
     attributes:
       label: Affected Version
-      description: What version of the project/library are you using? (e.g., v1.2.3, master branch commit SHA)
-      placeholder: Ex. v1.2.3
+      description: Which build are you using? Give the release tag from this repository's releases page, or the branch and commit SHA if you built it yourself.
+      placeholder: Ex. 2.0.0-xray.1-eink4plus.13
     validations:
       required: true
 
@@ -95,12 +92,12 @@ body:
     id: epub-attachment
     attributes:
       label: File Provided
-      description: If your issue is related to a specific file (EPUB, XTC, etc.), please make sure to attach the exact file in this ticket or email it to julia@uxj.io and reference your issue number. **_EPUBs and XTC files need to be zipped to be attached._**
+      description: If your issue is related to a specific file (EPUB, XTC, X-Ray sidecar, etc.), please attach the exact file to this issue. If you cannot share it here, say which book and edition it is. **_EPUBs and XTC files need to be zipped to be attached._**
       options:
         - "--- Select ---"
         - Not Applicable
         - I've attached it
-        - I've emailed it
+        - I can't share it
     validations:
       required: true
 

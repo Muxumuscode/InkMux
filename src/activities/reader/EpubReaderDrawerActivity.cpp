@@ -24,6 +24,7 @@
 #include "CrossPointState.h"
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
+#include "InkMuxBuild.h"
 #include "MappedInputManager.h"
 #include "ReaderFontLoading.h"
 #include "ReaderRefreshScope.h"
@@ -516,7 +517,7 @@ void EpubReaderDrawerActivity::refreshRootRows() {
   const ReaderDrawerCatalog catalog =
       makeReaderDrawerCatalog({hasFootnotes, hasDictionary, hasBookmarks, hasClippings, showReadingPaceReset,
                                stablePageCount > 0, !mappedInput.hasTouchHardware(), globalStatsEnabled,
-                               bookStatsEnabled, hasBookReaderOverrides, AskMini::isConfigured()});
+                               bookStatsEnabled, hasBookReaderOverrides, AskMini::isConfigured(), INKMUX_VOICE != 0});
   for (size_t tab = 0; tab < rootRows.size(); ++tab) {
     rootRows[tab].reserve(catalog[tab].count);
     rootRows[tab].assign(catalog[tab].items.begin(), catalog[tab].items.begin() + catalog[tab].count);
@@ -2009,6 +2010,9 @@ void EpubReaderDrawerActivity::activateRow(const RowId row) {
     case RowId::AskMini:
       action = EpubReaderMenuAction::ASK_MINI;
       break;
+    case RowId::ReadAloud:
+      action = EpubReaderMenuAction::READ_ALOUD;
+      break;
     case RowId::SaveClipping:
       action = EpubReaderMenuAction::SAVE_CLIPPING;
       break;
@@ -3315,6 +3319,8 @@ const char* EpubReaderDrawerActivity::rowLabel(const RowId row) const {
       return tr(STR_LOOKUP_HISTORY);
     case RowId::AskMini:
       return tr(STR_ASK_MINI);
+    case RowId::ReadAloud:
+      return tr(STR_READ_ALOUD);
     case RowId::SaveClipping:
       return tr(STR_SAVE_CLIPPING);
     case RowId::ViewClippings:

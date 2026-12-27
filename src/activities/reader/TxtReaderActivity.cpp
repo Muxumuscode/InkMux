@@ -286,6 +286,10 @@ void TxtReaderActivity::loop() {
     return;
   }
 
+  // Plain text has no reader menu to open, but the Select key's own short-press
+  // action (Metalio E-Ink 4 Plus) applies here too.
+  if (confirmReleased) (void)readerButtonShortcuts.queueSelectShortAction();
+
   const auto side = readerButtonShortcuts.update(mappedInput, mappedInput.buttonSampleTime());
   if (ReaderButtonShortcuts::shouldConsume(side, mappedInput)) {
     if (side.triggered) {
@@ -314,8 +318,9 @@ void TxtReaderActivity::loop() {
           break;
         case CrossPointSettings::SIDE_PREVIOUS_CHAPTER:
         case CrossPointSettings::SIDE_NEXT_CHAPTER:
+        case CrossPointSettings::SIDE_READER_MENU:
         case CrossPointSettings::IGNORE:
-          // Plain text has no chapter model.
+          // Plain text has no chapter model and no reader menu.
           break;
         default: {
           const auto action = static_cast<CrossPointSettings::SHORT_PWRBTN>(side.action);

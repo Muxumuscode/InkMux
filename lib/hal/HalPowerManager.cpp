@@ -11,7 +11,7 @@
 
 #include "HalGPIO.h"
 
-#if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO
+#if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_LILYGO || FREEINK_DEVICE_METALIO_EINK4_PLUS
 #include <HalFrontlight.h>
 #endif
 
@@ -76,6 +76,11 @@ void HalPowerManager::begin() {
   } else {
     LOG_ERR("PWR", "Charger configuration failed");
   }
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // EPDiy's two line producers keep the S31 LCD stream fed only at 320 MHz.
+  // Rendering holds a Lock, so every draw runs at normalFreq.
+  setCpuFrequencyMhz(320);
 #endif
   normalFreq = getCpuFrequencyMhz();
   modeMutex = xSemaphoreCreateMutex();
@@ -154,6 +159,21 @@ void HalPowerManager::setPowerSaving(bool enabled) {
   // Otherwise, no change needed
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+void HalPowerManager::sleepOnExpanderKey() const {
+  // A sleep with no valid wake source could only end with a reset.
+  if (esp_sleep_is_valid_wakeup_gpio(freeink::metalioplus::EXPANDER_INT_GPIO) &&
+      freeink::metalioplus::prepareKeyWake()) {
+    // armWakeOnPins keeps the RTC domain's pull-up on GPIO2 through the sleep
+    // (the board also has an external one).
+    freeink::PowerManager::armWakeOnPins(1ULL << freeink::metalioplus::EXPANDER_INT_GPIO, true);
+    freeink::PowerManager::deepSleep();
+  }
+  setCpuFrequencyMhz(LOW_POWER_FREQ);
+  freeink::metalioplus::waitForPowerKeyThenRestart();
+}
+#endif
+
 void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
 #if FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PICCO
   // The light and touch share I2C. Turn the light off before touch releases it.
@@ -165,6 +185,11 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   // zeroes the duty; sleep then isolates (floats) the pad, and a floating EN can
   // read as ON. Drive the pad to the off level and latch it through deep sleep.
   Frontlight.prepareForDeepSleep();
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Stops the buffered touch sampler so its last I2C transfer has finished
+  // before the expander is pulsed to cut power.
+  if (!gpio.prepareForDeepSleep()) LOG_ERR("PWR", "Touch sleep preparation failed");
 #endif
   // Once started, let the SDK exit configuration mode and seal the gauge.
   // Sleep runs on the main task after rendering has stopped. The SDK bounds
@@ -217,6 +242,20 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   // guarantees that ordering).
   freeink::PowerManager::powerDownRailsForSleep();
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The power-switch chip cuts power and the power key cold-boots the board;
+  // it cuts power with USB connected too. Still running means it did not
+  // respond: try once more, then fall back to a key-wake deep sleep. The light
+  // goes off first because that fallback can end up staying awake.
+  Frontlight.setOn(false);
+  freeink::metalioplus::powerOff();
+  freeink::metalioplus::powerOff();
+  // Never returns. The generic sleep tail below is not built for this board:
+  // it has no power-button GPIO to arm, and on the ESP32-S31 ESP-IDF 6.1 does
+  // not declare gpio_deep_sleep_hold_en() (the chip holds single pads) nor
+  // build esp_sleep_config_gpio_isolate(); the SDK's deepSleep() skips both.
+  sleepOnExpanderKey();
+#else
   // The SDK convenience helper currently isolates every GPIO after arming the
   // wake source. On the ESP32-C3 that overwrites the power pin's sleep input
   // configuration, so short presses can be missed. Isolate first, then restore
@@ -226,6 +265,7 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   freeink::PowerManager::armPowerButtonWakeup();
   gpio_deep_sleep_hold_en();
   esp_deep_sleep_start();
+#endif
 }
 
 #if FREEINK_DEVICE_PICCO

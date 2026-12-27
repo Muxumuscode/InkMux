@@ -24,7 +24,10 @@ class LibraryInputBuffer {
     SwipeUp,
     SwipeDown,
     SwipeLeft,
-    SwipeRight
+    SwipeRight,
+    // Cover grid on a board whose keys come as two pairs: one row up or down.
+    RowUp,
+    RowDown
   };
   struct Event {
     Type type = Type::TouchRelease;

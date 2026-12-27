@@ -171,8 +171,9 @@ std::string coverPathForRect(const RecentBook& book, const Rect& coverRect) {
     return {};
   }
   if (FsHelpers::hasEpubExtension(book.path)) {
-    const std::string adaptivePath =
-        Epub(book.path, "/.crosspoint").getAdaptiveThumbBmpPath(coverRect.width, coverRect.height);
+    const std::string adaptivePath = Epub(book.path, "/.crosspoint")
+                                         .getAdaptiveThumbBmpPath(UITheme::coverThumbPixels(coverRect.width),
+                                                                  UITheme::coverThumbPixels(coverRect.height));
     if (Storage.exists(adaptivePath.c_str())) {
       return adaptivePath;
     }

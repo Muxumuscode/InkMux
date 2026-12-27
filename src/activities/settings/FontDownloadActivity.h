@@ -124,6 +124,8 @@ class FontDownloadActivity : public Activity {
   size_t fileTotal_ = 0;
   int downloadAttempt_ = 0;
   int downloadAttemptTotal_ = 0;
+  // When the progress bar was last redrawn (FONT_PROGRESS_REDRAW_MS).
+  uint32_t lastProgressDrawAt_ = 0;
   int downloadingFamilyIndex_ = 0;
   std::string errorMessage_;
   std::string errorHint_;

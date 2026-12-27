@@ -91,6 +91,7 @@ void ControlsOptionsActivity::rebuildSettingsList() {
   homeButtonSettings.clear();
   frontButtonSettings.clear();
   sideButtonSettings.clear();
+  selectButtonSettings.clear();
   tapsGesturesSettings.clear();
   twoFingerSwipeSettings.clear();
   edgeGestureSettings.clear();
@@ -103,13 +104,15 @@ void ControlsOptionsActivity::rebuildSettingsList() {
   twoFingerSwipeSettings = buildControlsTwoFingerSwipeSettingsList(allSettings);
   edgeGestureSettings = buildControlsEdgeGestureSettingsList(allSettings);
 #if CROSSINK_APP_CAP_TOUCH
-  if (!gpio.hasTouch()) {
+  // The Metalio E-Ink 4 Plus lists its bezel keys there, touch or not.
+  if (!gpio.hasTouch() || PLUS_CONTROLS_SUBMENU_COUNT != 0) {
     frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
   }
 #else
   frontButtonSettings = buildControlsFrontButtonSettingsList(allSettings);
 #endif
   sideButtonSettings = buildControlsSideButtonSettingsList(allSettings);
+  selectButtonSettings = buildControlsSelectButtonSettingsList(allSettings);
 
   setCurrentSettings();
   selectedIndex = 0;
@@ -128,6 +131,9 @@ void ControlsOptionsActivity::setCurrentSettings() {
       break;
     case SettingAction::ControlsSideButtons:
       currentSettings = &sideButtonSettings;
+      break;
+    case SettingAction::ControlsSelectButton:
+      currentSettings = &selectButtonSettings;
       break;
     case SettingAction::ControlsTapsGestures:
       currentSettings = &tapsGesturesSettings;
@@ -155,6 +161,8 @@ StrId ControlsOptionsActivity::activeSubmenuTitleId() const {
       return StrId::STR_FRONT_BUTTONS;
     case SettingAction::ControlsSideButtons:
       return sideButtonsNameId();
+    case SettingAction::ControlsSelectButton:
+      return StrId::STR_SELECT_BUTTON;
     case SettingAction::ControlsTapsGestures:
       return StrId::STR_TAPS_AND_GESTURES;
     case SettingAction::ControlsTwoFingerSwipe:
@@ -396,6 +404,7 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
     titleRect.x = static_cast<int16_t>(titleRect.x + sidePadding);
     titleRect.width = static_cast<int16_t>(titleRect.width > sidePadding * 2 ? titleRect.width - sidePadding * 2 : 0);
     screen.target().text(titleRect, I18N.get(submenuTitleId), titleStyle);
+    drawControlsSubmenuNote(screen, activeSubmenu, sidePadding, static_cast<int16_t>(metrics.verticalSpacing));
   }
 
   const auto& currentSettingsList = *currentSettings;
@@ -450,7 +459,7 @@ void ControlsOptionsActivity::buildOptionsScreen(UiApp::ScreenType& screen) {
   props.valueInset = 8;
   props.labelText = screen.theme().bodyText;
   props.labelText.maxLines = 2;
-  if (activeSubmenu == SettingAction::ControlsSideButtons) {
+  if (controlsSubmenuGroupsByButton(activeSubmenu)) {
     props.headerText = screen.theme().smallText;
     props.headerText.bold = true;
   }

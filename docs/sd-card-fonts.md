@@ -91,7 +91,9 @@ There are three ways to install fonts:
 
 ### Option 2: Download from device
 
-This option downloads pre-built `.cpfont` packs straight to the reader.
+This option downloads pre-built `.cpfont` packs straight to the reader. On the
+Metalio E-Ink 4 Plus it downloads the same families as TrueType and OpenType
+fonts that work at every size (see [Metalio E-Ink 4 Plus](./metalio-eink4-plus.md)).
 
 1. Go to **Settings > Reader > Font Options > Download Fonts**
 2. Connect to Wi-Fi if asked

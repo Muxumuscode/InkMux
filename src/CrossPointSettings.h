@@ -200,6 +200,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     SIDE_ROTATE_COUNTERCLOCKWISE,
     SIDE_ROTATE_CLOCKWISE,
     SIDE_ROTATE_FLIP,
+    // The Select key's own default on the Metalio E-Ink 4 Plus: open the reader menu.
+    SIDE_READER_MENU,
   };
 
   // Font family options (built-in fonts only; SD card fonts use sdFontFamilyName)
@@ -452,6 +454,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     LONG_MENU_SELECT_CHAPTER = 27,
     LONG_MENU_ROTATE_FLIP = 28,
     LONG_MENU_TOGGLE_PAGE_TURN_GESTURES = 29,
+    LONG_MENU_ASK_MINIMUX = 30,  // InkMux
     LONG_PRESS_MENU_ACTION_COUNT
   };
 
@@ -556,6 +559,18 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Only used by the per-book setting.
   static constexpr uint8_t WORD_HOLD_USE_GLOBAL = 3;
   uint8_t wordHoldAction = WORD_HOLD_LOOKUP;
+  // How long a finger rests on a word before the reader selects it, in tenths
+  // of a second (Controls > Taps & Gestures > Long-press Time). CrossInk's
+  // fixed second stays the default; the Metalio E-Ink 4 Plus starts at 0.3 s,
+  // where on the one reader this was tried on even slow page-turn taps did not
+  // select a word. A tap resting longer than this selects a word and turns no
+  // page.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t wordHoldTenths = 3;
+#else
+  uint8_t wordHoldTenths = 10;
+#endif
+  unsigned long getWordHoldMs() const { return static_cast<unsigned long>(wordHoldTenths) * 100UL; }
   // Available only on multi-touch hardware; defaults on for pinch font resizing.
   uint8_t pinchFontResizeEnabled = 1;
   // Two-finger twist rotates the reader screen. Multi-touch hardware only.
@@ -632,7 +647,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t fontFamily = LEXENDDECA;
   // The physical reader size selected by the user. Built-in and SD-card font
   // families resolve this to their closest available file.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t readerFontPointSize = 21;  // 14 at the Plus's 1.5 UI scale
+#else
   uint8_t readerFontPointSize = 14;
+#endif
   // Transient compatibility state for JSON settings written before fontSize
   // stored a point size. SdCardFontSystem resolves it once the family catalog
   // is available, then persists readerFontPointSize.
@@ -668,6 +687,22 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   enum MINIMUX_LANGUAGE : uint8_t { MINIMUX_LANG_AUTO = 0, MINIMUX_LANG_EN, MINIMUX_LANG_ES, MINIMUX_LANGUAGE_COUNT };
   uint8_t minimuxLanguage = MINIMUX_LANG_AUTO;  // Auto: the setup file's "lang"
   uint8_t minimuxShowCost = 1;                  // the cost line under online answers
+  // Readers with a speaker (minimux/Voice.h): which answers are spoken as well as shown.
+  enum MINIMUX_SPEAK : uint8_t {
+    MINIMUX_SPEAK_OFF = 0,
+    MINIMUX_SPEAK_VOICE,
+    MINIMUX_SPEAK_ALWAYS,
+    MINIMUX_SPEAK_COUNT
+  };
+  uint8_t minimuxSpeak = MINIMUX_SPEAK_VOICE;
+  // Reading aloud (tts/ReadAloud.h). The numbers are tts::Engine, tts::Voice and tts::Speed.
+  uint8_t readAloudEngine = 0;
+  uint8_t readAloudVoice = 0;
+  uint8_t readAloudSpeed = 1;
+  uint8_t speechVolume = 70;  // answers and books
+  // What the Ask MiniMux shortcut opens on a reader with a microphone: it listens straight away, or the menu.
+  enum MINIMUX_SHORTCUT : uint8_t { MINIMUX_SHORTCUT_LISTEN = 0, MINIMUX_SHORTCUT_MENU, MINIMUX_SHORTCUT_COUNT };
+  uint8_t minimuxShortcut = MINIMUX_SHORTCUT_LISTEN;
   // MiniMux on an OpenRouter key (minimux/Direct.h): the model, unless Other Model is set on the web page.
   enum MINIMUX_MODEL : uint8_t { MINIMUX_MODEL_LITE = 0, MINIMUX_MODEL_SMARTER, MINIMUX_MODEL_COUNT };
   uint8_t minimuxModel = MINIMUX_MODEL_LITE;
@@ -696,6 +731,29 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t longPressButtonBehavior = OFF;  // Legacy binary migration only.
   uint8_t frontButtonLeftLong = IGNORE;
   uint8_t frontButtonRightLong = IGNORE;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Metalio E-Ink 4 Plus, on a book page: what a short press of the bezel's
+  // left and right keys does, and of the Select key above the volume keys
+  // (BOOT, read as Confirm). Their long presses are frontButtonLeftLong,
+  // frontButtonRightLong and longPressMenuAction.
+  uint8_t frontButtonLeftShort = PREVIOUS_PAGE;
+  uint8_t frontButtonRightShort = PAGE_TURN;
+  uint8_t selectButtonShort = SIDE_READER_MENU;
+  // Two presses of Select in quick succession. Anything but IGNORE holds the
+  // short press back until a second press can no longer follow.
+  uint8_t selectButtonDouble = IGNORE;
+  // The bezel's keys follow the reading orientation: turned sideways they are
+  // the Up and Down pair. sideButtonOrientationAware does the same for the
+  // volume keys, which become the Left and Right pair (MappedInputManager).
+  uint8_t bezelKeysOrientationAware = 0;
+  // Vibration when the reader takes a touch on the screen, and also when one
+  // of the bezel's three touch keys is pressed (HapticFeedback). Off until
+  // chosen, as on CrossPoint.
+  enum HAPTIC_FEEDBACK : uint8_t { HAPTIC_OFF = 0, HAPTIC_SCREEN = 1, HAPTIC_SCREEN_AND_FRONT_KEYS = 2 };
+  uint8_t hapticFeedback = HAPTIC_OFF;
+  enum HAPTIC_INTENSITY : uint8_t { HAPTIC_LOW = 0, HAPTIC_MEDIUM = 1, HAPTIC_HIGH = 2 };
+  uint8_t hapticIntensity = HAPTIC_HIGH;
+#endif
   // UI Theme
   uint8_t uiTheme = LYRA;
   uint8_t swapLibraryFileBrowser = 0;
@@ -764,7 +822,11 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t imageRendering = IMAGES_DISPLAY;
   uint8_t imageGrayscale = 1;
   // Long-press Confirm (menu button) quick action in reader (0 = off)
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t longPressMenuAction = LONG_MENU_ASK_MINIMUX;  // InkMux: hold Select to talk to MiniMux
+#else
   uint8_t longPressMenuAction = LONG_MENU_OFF;
+#endif
   // Long-press Back quick action in reader (defaults to the historical file browser shortcut)
   uint8_t longPressBackAction = LONG_MENU_FILE_BROWSER;
   // Five reusable reader commands and their single owning shortcut. Keep these
@@ -781,8 +843,32 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // category-less entries so they stay out of the Settings screen. Writes are
   // debounced by the panel (saved once on exit), not per slider tick.
   uint8_t frontlightBrightness = 60;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  uint8_t frontlightWarmth = 75;  // 0 = cool .. 100 = warm; 50 is too cool on the Plus
+#else
   uint8_t frontlightWarmth = 50;  // 0 = cool .. 100 = warm
+#endif
   uint8_t frontlightOn = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Panel VCOM on the Metalio E-Ink 4 Plus, in units of 10 mV (120 = -1.2 V).
+  // Auto follows the factory's panel record when the reader has one, else the
+  // driver's default (see lib/hal/HalPanelVcom.h).
+  static constexpr uint8_t PANEL_VCOM_AUTO = 0;
+  uint8_t panelVcom = PANEL_VCOM_AUTO;
+  // The factory's panel record, read once from the Bluetooth audio chip and
+  // kept here so every boot starts on it: UNREAD until the chip has answered,
+  // NONE if it holds no record, else millivolts.
+  static constexpr uint16_t PANEL_VCOM_RECORD_UNREAD = 0;
+  static constexpr uint16_t PANEL_VCOM_RECORD_NONE = 1;
+  uint16_t panelVcomRecordMv = PANEL_VCOM_RECORD_UNREAD;
+  // The value the panel should run on, in millivolts.
+  uint16_t panelVcomTargetMv() const;
+  // True when panelVcomRecordMv holds a value the panel supply accepts.
+  bool hasPanelVcomRecord() const;
+  // A page turn in a book sweeps across the screen (the panel driver's wipe)
+  // instead of appearing everywhere at once.
+  uint8_t pageTurnAnimation = 1;
+#endif
 #if FREEINK_DEVICE_PICCO
   enum class SlideSwitchAction : uint8_t { Light, NightMode, TouchControls, TiltPageTurn };
   uint8_t slideSwitchAction = static_cast<uint8_t>(SlideSwitchAction::Light);

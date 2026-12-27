@@ -9,6 +9,7 @@
 #include <Serialization.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <utility>
 
@@ -37,6 +38,18 @@ void ImageBlock::setExtractor(void* context, ExtractFn extract, SeedCacheFn seed
 }
 
 namespace {
+
+// PXC caches hold panel pixels, so under a UI scale a cached image is larger
+// than its laid-out box by that scale (see ImageBlock::setCachePixelScale).
+float cachePixelScale = 1.0f;
+
+// The panel size of a laid-out length. render() takes the box's exact panel
+// size from GfxRenderer::physicalRect(), which rounds by position and so can
+// differ from this by one pixel; readValidCacheHeader() allows for that.
+int cachePixels(const int length) {
+  if (cachePixelScale == 1.0f) return length;
+  return static_cast<int>(lroundf(static_cast<float>(length) * cachePixelScale));
+}
 
 std::string getCachePath(const std::string& imagePath, const bool grayscale) {
   // Never resize or reinterpret already-quantized pixels. Gray revision 4
@@ -427,10 +440,13 @@ bool ImageBlock::hasValidCache(const bool grayscale) const {
   }
 
   uint16_t cachedWidth, cachedHeight;
-  const bool valid = readValidCacheHeader(cacheFile, width, height, cachedWidth, cachedHeight);
+  const bool valid =
+      readValidCacheHeader(cacheFile, cachePixels(width), cachePixels(height), cachedWidth, cachedHeight);
   cacheFile.close();
   return valid;
 }
+
+void ImageBlock::setCachePixelScale(const float scale) { cachePixelScale = scale > 0.0f ? scale : 1.0f; }
 
 void ImageBlock::prepareCache(const bool grayscale) const {
   if (hasValidCache(grayscale)) {
@@ -445,7 +461,10 @@ void ImageBlock::prepareCache(const bool grayscale) const {
   // Bundled optimizer pixels are already four-level output, not luminance.
   if (grayscale && seedCacheFn) {
     Storage.remove((cache + ".optimizer.tmp").c_str());
-    if (seedCacheFn(extractContext, sourcePath.c_str(), width, height, cache.c_str())) return;
+    // The sidecar holds final panel pixels: it fits only at the box's panel size.
+    if (seedCacheFn(extractContext, sourcePath.c_str(), cachePixels(width), cachePixels(height), cache.c_str())) {
+      return;
+    }
   }
   // JPEG/PNG may decode straight from PSRAM in render(); GIF keeps its file path.
   if (loadFn && psramHeapAvailable() && ImageDecoderFactory::supportsMemorySource(imagePath)) return;
@@ -485,7 +504,7 @@ void ImageBlock::renderPlaceholder(GfxRenderer& renderer, const int x, const int
   }
 }
 
-bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const bool foregroundBlack,
+bool ImageBlock::render(GfxRenderer& renderer, const int logicalX, const int logicalY, const bool foregroundBlack,
                         const bool imageGrayscale) {
   // The font-prewarm scan pass only accumulates glyphs; an image contributes
   // none, and its DirectPixelWriter output bypasses the renderer's scan-mode
@@ -494,6 +513,18 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   // passes; on first view this just moves the one-time decode to the BW pass.
   FontCacheManager* fcm = renderer.getFontCacheManager();
   if (fcm && fcm->isScanning()) return true;
+
+  // The decoders write panel pixels straight into the framebuffer, so decode at
+  // the physical size of the laid-out box and draw it in physical coordinates.
+  // Everything below (screen bounds, strip clipping, the PXC cache) is in
+  // panel pixels too.
+  int x = logicalX, y = logicalY, width = this->width, height = this->height;
+  renderer.physicalRect(x, y, width, height);
+  const GfxRenderer::PhysicalScope physical(renderer);
+  const auto placeholder = [&]() {
+    renderer.fillRect(x, y, width, height, foregroundBlack);
+    if (width > 2 && height > 2) renderer.fillRect(x + 1, y + 1, width - 2, height - 2, !foregroundBlack);
+  };
 
   const int screenWidth = renderer.getScreenWidth();
   const int screenHeight = renderer.getScreenHeight();
@@ -531,7 +562,7 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   }
 
   if (imageFailedThisSession(imagePath, grayscale)) {
-    renderPlaceholder(renderer, x, y, foregroundBlack);
+    placeholder();
     return true;
   }
 
@@ -552,7 +583,7 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
     if (!source && extractFn && !extractFn(extractContext, sourcePath.c_str(), imagePath.c_str())) {
       LOG_ERR("IMG", "Image extraction failed: %s", sourcePath.c_str());
       rememberImageFailure(imagePath, grayscale);
-      renderPlaceholder(renderer, x, y, foregroundBlack);
+      placeholder();
       return true;
     }
   }
@@ -564,7 +595,7 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
     if (fileSize == 0) {
       LOG_ERR("IMG", "Missing or empty image: %s", imagePath.c_str());
       rememberImageFailure(imagePath, grayscale);
-      renderPlaceholder(renderer, x, y, foregroundBlack);
+      placeholder();
       return true;
     }
   }
@@ -592,7 +623,7 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   if (!decoder) {
     LOG_ERR("IMG", "No decoder found for image: %s", imagePath.c_str());
     rememberImageFailure(imagePath, grayscale);
-    renderPlaceholder(renderer, x, y, foregroundBlack);
+    placeholder();
     return true;
   }
 
@@ -600,7 +631,7 @@ bool ImageBlock::render(GfxRenderer& renderer, const int x, const int y, const b
   if (!success) {
     LOG_ERR("IMG", "Failed to decode image: %s", imagePath.c_str());
     rememberImageFailure(imagePath, grayscale);
-    renderPlaceholder(renderer, x, y, foregroundBlack);
+    placeholder();
     return true;
   }
 

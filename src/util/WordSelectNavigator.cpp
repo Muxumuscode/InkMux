@@ -206,6 +206,20 @@ bool WordSelectNavigator::handleNavigation(const MappedInputManager& input, cons
   bool rowPrevPressed, rowNextPressed, wordPrevPressed, wordNextPressed;
   bool wordPrevHeld, wordNextHeld;
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // This board's keys are asked by where they sit with the page turned, so the
+  // cursor needs no table of its own, and the Orientation Aware switches, which
+  // would turn the keys a second time, are left out.
+  (void)isLandscapeCw;
+  (void)isInverted;
+  (void)landscape;
+  rowPrevPressed = input.wasReleasedByPlace(MappedInputManager::Button::Up);
+  rowNextPressed = input.wasReleasedByPlace(MappedInputManager::Button::Down);
+  wordPrevPressed = input.wasReleasedByPlace(MappedInputManager::Button::Left);
+  wordNextPressed = input.wasReleasedByPlace(MappedInputManager::Button::Right);
+  wordPrevHeld = input.isPressedByPlace(MappedInputManager::Button::Left);
+  wordNextHeld = input.isPressedByPlace(MappedInputManager::Button::Right);
+#else
   if (isLandscapeCw) {
     rowPrevPressed = input.wasReleased(MappedInputManager::Button::Left);
     rowNextPressed = input.wasReleased(MappedInputManager::Button::Right);
@@ -238,6 +252,7 @@ bool WordSelectNavigator::handleNavigation(const MappedInputManager& input, cons
     wordPrevHeld = input.isPressed(MappedInputManager::Button::Left);
     wordNextHeld = input.isPressed(MappedInputManager::Button::Right);
   }
+#endif
 
   const unsigned long now = millis();
   const bool repeatDue = (wordPrevHeld || wordNextHeld) && input.getHeldTime() >= WORD_REPEAT_START_MS &&

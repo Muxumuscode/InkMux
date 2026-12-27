@@ -95,25 +95,25 @@ bool BmpViewerActivity::renderPngImage() {
     return false;
   }
 
-  const auto pageWidth = renderer.getScreenWidth();
-  const auto pageHeight = renderer.getScreenHeight();
-  float scale = 1.0f;
-  if (dims.width > pageWidth || dims.height > pageHeight) {
-    const float scaleX = static_cast<float>(pageWidth) / static_cast<float>(dims.width);
-    const float scaleY = static_cast<float>(pageHeight) / static_cast<float>(dims.height);
-    scale = std::min(scaleX, scaleY);
-  }
-
-  const int drawWidth = std::max(1, static_cast<int>(static_cast<float>(dims.width) * scale));
-  const int drawHeight = std::max(1, static_cast<int>(static_cast<float>(dims.height) * scale));
-  const int x = (pageWidth - drawWidth) / 2;
-  const int y = (pageHeight - drawHeight) / 2;
-
+  // The decoder writes panel pixels: fit and decode in physical units, while
+  // the button hints stay in the UI's units.
   RenderConfig config;
-  config.x = x;
-  config.y = y;
-  config.maxWidth = drawWidth;
-  config.maxHeight = drawHeight;
+  {
+    const GfxRenderer::PhysicalScope physical(renderer);
+    const auto pageWidth = renderer.getScreenWidth();
+    const auto pageHeight = renderer.getScreenHeight();
+    float scale = 1.0f;
+    if (dims.width > pageWidth || dims.height > pageHeight) {
+      const float scaleX = static_cast<float>(pageWidth) / static_cast<float>(dims.width);
+      const float scaleY = static_cast<float>(pageHeight) / static_cast<float>(dims.height);
+      scale = std::min(scaleX, scaleY);
+    }
+
+    config.maxWidth = std::max(1, static_cast<int>(static_cast<float>(dims.width) * scale));
+    config.maxHeight = std::max(1, static_cast<int>(static_cast<float>(dims.height) * scale));
+    config.x = (pageWidth - config.maxWidth) / 2;
+    config.y = (pageHeight - config.maxHeight) / 2;
+  }
   config.useGrayscale = true;
   config.useDithering = true;
   config.performanceMode = false;
@@ -128,8 +128,13 @@ bool BmpViewerActivity::renderPngImage() {
   PngToFramebufferConverter converter;
   const bool success = renderImageViewerGrayscale(renderer, [&](bool grayscale, bool completeFrame) {
     config.useGrayscale = grayscale;
-    if (!converter.decodeToFramebuffer(filePath, renderer, config)) return false;
-    if (renderer.getRenderMode() == GfxRenderer::BW) renderer.preserveImagePolarity(x, y, drawWidth, drawHeight);
+    {
+      const GfxRenderer::PhysicalScope physical(renderer);
+      if (!converter.decodeToFramebuffer(filePath, renderer, config)) return false;
+      if (renderer.getRenderMode() == GfxRenderer::BW) {
+        renderer.preserveImagePolarity(config.x, config.y, config.maxWidth, config.maxHeight);
+      }
+    }
     if (completeFrame) GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     return true;
   });
@@ -185,9 +190,12 @@ void BmpViewerActivity::drawImage() {
     // 2. Parse headers to get dimensions
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       int x, y;
+      // Image pixels are physical; lay them out in the screen's units.
+      const int imageWidth = renderer.bitmapWidth(bitmap);
+      const int imageHeight = renderer.bitmapHeight(bitmap);
 
-      if (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight) {
-        float ratio = static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
+      if (imageWidth > pageWidth || imageHeight > pageHeight) {
+        float ratio = static_cast<float>(imageWidth) / static_cast<float>(imageHeight);
         const float screenRatio = static_cast<float>(pageWidth) / static_cast<float>(pageHeight);
 
         if (ratio > screenRatio) {
@@ -201,8 +209,8 @@ void BmpViewerActivity::drawImage() {
         }
       } else {
         // Center small images
-        x = (pageWidth - bitmap.getWidth()) / 2;
-        y = (pageHeight - bitmap.getHeight()) / 2;
+        x = (pageWidth - imageWidth) / 2;
+        y = (pageHeight - imageHeight) / 2;
       }
 
       // 4. Prepare Rendering

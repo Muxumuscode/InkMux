@@ -171,14 +171,14 @@ bool isWebSettingAvailable(const SettingInfo& setting) {
   }
 
   const bool isTouchSetting =
-      setting.nameId == StrId::STR_WORD_HOLD_ACTION || setting.nameId == StrId::STR_DISABLE_TOUCHSCREEN ||
-      setting.nameId == StrId::STR_NEXT_PAGE || setting.nameId == StrId::STR_PREV_PAGE ||
-      setting.nameId == StrId::STR_TAP_HIDE_STATUS_BAR || setting.nameId == StrId::STR_PINCH_FONT_RESIZE ||
-      setting.nameId == StrId::STR_TWO_FINGER_ROTATION || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_UP ||
-      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_DOWN || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_LEFT ||
-      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_RIGHT || setting.nameId == StrId::STR_LEFT_EDGE_UP ||
-      setting.nameId == StrId::STR_LEFT_EDGE_DOWN || setting.nameId == StrId::STR_RIGHT_EDGE_UP ||
-      setting.nameId == StrId::STR_RIGHT_EDGE_DOWN;
+      setting.nameId == StrId::STR_WORD_HOLD_ACTION || setting.nameId == StrId::STR_WORD_HOLD_TIME ||
+      setting.nameId == StrId::STR_DISABLE_TOUCHSCREEN || setting.nameId == StrId::STR_NEXT_PAGE ||
+      setting.nameId == StrId::STR_PREV_PAGE || setting.nameId == StrId::STR_TAP_HIDE_STATUS_BAR ||
+      setting.nameId == StrId::STR_PINCH_FONT_RESIZE || setting.nameId == StrId::STR_TWO_FINGER_ROTATION ||
+      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_UP || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_DOWN ||
+      setting.nameId == StrId::STR_TWO_FINGER_SWIPE_LEFT || setting.nameId == StrId::STR_TWO_FINGER_SWIPE_RIGHT ||
+      setting.nameId == StrId::STR_LEFT_EDGE_UP || setting.nameId == StrId::STR_LEFT_EDGE_DOWN ||
+      setting.nameId == StrId::STR_RIGHT_EDGE_UP || setting.nameId == StrId::STR_RIGHT_EDGE_DOWN;
   if (isTouchSetting && !gpio.hasTouch()) {
     return false;
   }
@@ -923,6 +923,12 @@ void CrossPointWebServer::handleStatus() const {
 #else
   doc["device"] = BoardConfig::ACTIVE.name;
 #endif
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Portrait short x long edge, so the EPUB optimizer can size images for
+  // panels it has no built-in profile for.
+  doc["screenWidth"] = std::min(BoardConfig::ACTIVE.displayWidth, BoardConfig::ACTIVE.displayHeight);
+  doc["screenHeight"] = std::max(BoardConfig::ACTIVE.displayWidth, BoardConfig::ACTIVE.displayHeight);
 #endif
 
   char snBuf[33] = {0};
@@ -1957,6 +1963,20 @@ void CrossPointWebServer::handleGetSettings() const {
     if (isSideButtonActionSetting(s)) {
       const bool up = settingKeyIs(s, "sideButtonUpShort") || settingKeyIs(s, "sideButtonUpLong");
       doc["name"] = sideButtonGroupLabel(up) + " " + I18N.get(s.nameId);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    } else if (settingKeyIs(s, "frontButtonLeftShort") || settingKeyIs(s, "frontButtonRightShort")) {
+      // Both are named "Short-press"; say which bezel key, as the device's submenu sections do.
+      doc["name"] = std::string(I18N.get(StrId::STR_FRONT_BUTTONS)) + " " +
+                    I18N.get(settingKeyIs(s, "frontButtonLeftShort") ? StrId::STR_DIR_LEFT : StrId::STR_DIR_RIGHT) +
+                    " " + I18N.get(s.nameId);
+    } else if (settingKeyIs(s, "selectButtonShort") || settingKeyIs(s, "selectButtonDouble")) {
+      doc["name"] = std::string(I18N.get(StrId::STR_SELECT_BUTTON)) + " " + I18N.get(s.nameId);
+    } else if (settingKeyIs(s, "bezelKeysOrientationAware")) {
+      doc["name"] = std::string(I18N.get(StrId::STR_FRONT_BUTTONS)) + " " + I18N.get(s.nameId);
+    } else if (s.valuePtr == &CrossPointSettings::longPressMenuAction) {
+      // The Select key is read as Confirm: "Long-press Menu" is its long press.
+      doc["name"] = std::string(I18N.get(StrId::STR_SELECT_BUTTON)) + " " + I18N.get(StrId::STR_LONG_PRESS_ACTION);
+#endif
     } else {
       doc["name"] = I18N.get(s.nameId);
     }

@@ -10,6 +10,8 @@
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
 
+struct Rect;
+
 enum class InputType { Text, Password, Url };
 
 // Text entry on the FreeInkUI keyboard component: the SDK layout tables and
@@ -113,6 +115,12 @@ class KeyboardEntryActivity : public Activity {
   unsigned long hintShowTime = 0;
 
   enum class InputFieldTouchTarget { None, Cursor, PasswordToggle };
+
+  // MiniMux by voice (2026-12-27): "Speak" above the keys writes down what is said, on readers with a microphone.
+  // Not for passwords and addresses.
+  bool dictation = false;
+  Rect dictateButton() const;
+  void startDictation();
 
   void onComplete(std::string text);
   void onCancel();

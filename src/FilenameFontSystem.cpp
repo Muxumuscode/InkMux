@@ -298,9 +298,13 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
   const auto openEnd = millis();
   static constexpr int primaryIds[] = {SMALL_FONT_ID, UI_10_FONT_ID, UI_12_FONT_ID};
   static constexpr uint8_t sizes[] = {8, 10, 12};
+  // On a board with a UI scale the UI faces are that much larger; keep the
+  // fallback glyphs the same size as the text around them.
+  const float uiScale = GfxRenderer::boardUiScale();
   for (size_t i = 0; i < 3; ++i) {
-    const auto regular = regular_->atSize(sizes[i]);
-    const auto bold = bold_ ? bold_->atSize(sizes[i]) : nullptr;
+    const auto size = static_cast<uint8_t>(static_cast<float>(sizes[i]) * uiScale + 0.5f);
+    const auto regular = regular_->atSize(size);
+    const auto bold = bold_ ? bold_->atSize(size) : nullptr;
     if (!renderer.setFilenameFallback(primaryIds[i], -101 - static_cast<int>(i), regular, bold)) {
       const auto error = regular ? FontLoadError::Read : FontLoadError::Memory;
       LOG_ERR("FNFONT", "Cannot prepare filename font UI sizes");

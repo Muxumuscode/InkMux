@@ -391,4 +391,101 @@ std::vector<std::vector<std::string>> paginate(const std::vector<std::string>& l
   return pages;
 }
 
+std::array<uint8_t, 44> wavHeader(const uint32_t rate, const uint32_t dataBytes) {
+  std::array<uint8_t, 44> h{};
+  const auto tag = [&](const size_t at, const char* text) {
+    for (size_t i = 0; i < 4; ++i) h[at + i] = static_cast<uint8_t>(text[i]);
+  };
+  const auto number = [&](const size_t at, const uint32_t v, const size_t bytes) {
+    for (size_t i = 0; i < bytes; ++i) h[at + i] = static_cast<uint8_t>(v >> (8 * i));
+  };
+  tag(0, "RIFF");
+  number(4, 36 + dataBytes, 4);
+  tag(8, "WAVE");
+  tag(12, "fmt ");
+  number(16, 16, 4);
+  number(20, 1, 2);  // PCM
+  number(22, 1, 2);  // mono
+  number(24, rate, 4);
+  number(28, rate * 2, 4);
+  number(32, 2, 2);
+  number(34, 16, 2);
+  tag(36, "data");
+  number(40, dataBytes, 4);
+  return h;
+}
+
+void SpeechResampler::feed(const uint8_t* data, const size_t len, std::vector<int16_t>& out) {
+  out.reserve(out.size() + len / 2 + 1);
+  for (size_t i = 0; i < len; ++i) {
+    if (!half_) {
+      low_ = data[i];
+      half_ = true;
+      continue;
+    }
+    half_ = false;
+    const int raw = static_cast<int16_t>(static_cast<uint16_t>(low_ | (data[i] << 8)));
+    if (inRate_ == kVoiceRate) {
+      out.push_back(static_cast<int16_t>(raw));
+      continue;
+    }
+    if (!primed_) {
+      primed_ = true;
+      z1_ = z2_ = previous_ = raw;
+    }
+    const int current = (raw + 2 * z1_ + z2_) / 4;
+    z2_ = z1_;
+    z1_ = raw;
+    // Output samples that fall between the previous and the current input sample.
+    while (phase_ < kVoiceRate) {
+      const int64_t step = static_cast<int64_t>(current - previous_) * phase_ / static_cast<int64_t>(kVoiceRate);
+      out.push_back(static_cast<int16_t>(previous_ + step));
+      phase_ += inRate_;
+    }
+    phase_ -= kVoiceRate;
+    previous_ = current;
+  }
+}
+
+std::vector<std::string> speechChunks(const std::string_view text, const size_t maxBytes) {
+  std::string clean;
+  clean.reserve(text.size());
+  for (const char c : text) {
+    if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {
+      if (!clean.empty() && clean.back() != ' ') clean += ' ';
+    } else if (static_cast<unsigned char>(c) > ' ') {
+      clean += c;
+    }
+  }
+  while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+
+  std::vector<std::string> chunks;
+  size_t start = 0;
+  while (maxBytes > 0 && start < clean.size()) {
+    size_t end = clean.size();
+    if (end - start > maxBytes) {
+      const size_t limit = start + maxBytes;  // clean[limit] may be the space after the piece
+      size_t sentence = 0, word = 0;
+      for (size_t i = start + 1; i <= limit; ++i) {
+        if (clean[i] != ' ') continue;
+        word = i;
+        const char before = clean[i - 1];
+        if (before == '.' || before == '!' || before == '?' || before == ':' || before == ';') sentence = i;
+      }
+      if (sentence > start) {
+        end = sentence;
+      } else if (word > start) {
+        end = word;
+      } else {
+        end = limit;
+        while (end > start + 1 && (static_cast<unsigned char>(clean[end]) & 0xC0) == 0x80) --end;
+      }
+    }
+    chunks.push_back(clean.substr(start, end - start));
+    start = end;
+    while (start < clean.size() && clean[start] == ' ') ++start;
+  }
+  return chunks;
+}
+
 }  // namespace minimux

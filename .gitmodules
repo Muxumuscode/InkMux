@@ -1,7 +1,7 @@
 [submodule "freeink-sdk"]
 	path = freeink-sdk
 	url = https://github.com/Muxumuscode/freeink-sdk.git
-	branch = t5s3-hw-port
+	branch = metalio-eink4-plus
 [submodule "assets/tabler-icons"]
 	path = assets/tabler-icons
 	url = https://github.com/tabler/tabler-icons.git

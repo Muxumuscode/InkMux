@@ -13,13 +13,17 @@ class GfxRenderer;
 // Screen-lifetime thumbnail decoding and PSRAM region snapshots.
 class HomeCoverCache {
  public:
-  static constexpr size_t MAX_COVERS = 7;
+  static constexpr size_t MAX_COVERS = 9;
   explicit HomeCoverCache(GfxRenderer& renderer) : renderer(renderer) {}
   void begin();
   void prepare();
   void invalidate();
   void invalidate(size_t index);
   bool paint(freeink::ui::Rect rect, size_t index, const std::string& path);
+  // For a caller that draws a slot itself: restore() puts a kept slot back and
+  // says whether it did; store() keeps what the caller has just drawn there.
+  bool restore(freeink::ui::Rect rect, size_t index);
+  void store(freeink::ui::Rect rect, size_t index);
 
  private:
   struct CachedCover {

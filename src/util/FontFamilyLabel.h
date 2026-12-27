@@ -21,7 +21,9 @@ inline constexpr FontFamilyPointSizeRange BUILTIN_FONT_POINT_SIZE_RANGE{
 
 inline FontFamilyPointSizeRange fontFamilyPointSizeRange(const SdCardFontFamilyInfo& family) {
   if (family.firstSize) return {family.firstSize, family.lastSize};
-  if (family.isScalable()) return {8, 22};
+  if (family.isScalable()) {
+    return {SCALABLE_READER_FONT_SIZES[0], SCALABLE_READER_FONT_SIZES[std::size(SCALABLE_READER_FONT_SIZES) - 1]};
+  }
   FontFamilyPointSizeRange range;
   for (const auto& file : family.files) {
     if (file.style != 0) continue;

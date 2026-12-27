@@ -81,6 +81,10 @@ class Activity {
   // Lists use spatial menu directions; text-selection/keyboard screens keep their own navigation rules.
   virtual bool usesMenuButtonOrientation() const { return !isBookReaderActivity(); }
   virtual bool isHomeActivity() const { return false; }
+  // Every screen's displayBuffer() frames go out as a 16-level image on panels
+  // that take one (see GfxRenderer::beginGrayFrame). Book pages and screens
+  // that run their own grayscale passes over a full-screen image opt out.
+  virtual bool wantsGrayFrame() const { return !isReaderActivity(); }
   // Only a working first-boot destination may accept a pending OTA slot.
   virtual bool isUsableBootScreen() const { return isHomeActivity(); }
   // The open book uses its vertical swipe actions across the entire page;

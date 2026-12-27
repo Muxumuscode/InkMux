@@ -87,6 +87,36 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
     renderer.copyGrayscalePlanes(lsb.get(), msb.get());
     renderer.displayGrayBuffer();
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The EPDiy driver only stages a combined base and paints nothing on
+  // cleanup: with the gray pass dropped, show the page in black and white.
+  if (!ok && combined) renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+#endif
+  renderer.cleanupGrayscaleWithFrameBuffer();
+  return true;
+}
+
+// A page whose black-and-white frame is in the framebuffer and whose two AA
+// planes were drawn ahead of time (PreparedPage): the same presentation as
+// displayDeferredGrayscale() gives a combined driver, without drawing anything.
+// Returns false, with nothing displayed, on cleanup turns and for drivers that
+// do not combine the base: the caller takes its usual path.
+//
+// frameAhead: the panel driver was handed these planes and the page's frame
+// ahead of time (PreparedPage::frameAhead) and may still hold its own frame
+// for them. It then shows the framebuffer through that frame, redoing only
+// what was drawn into the framebuffer since (the status bar); if another
+// frame came between, it says no and the three calls below do the work.
+// cppcheck-suppress constParameterReference ; it draws to the panel
+inline bool displayPreparedGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh, const uint8_t* lsb,
+                                     const uint8_t* msb, const bool frameAhead = false) {
+  if (pagesUntilFullRefresh <= 1 || !renderer.combinesGrayscaleBase() || !lsb || !msb) return false;
+  if (!frameAhead || !renderer.displayPreparedFrame()) {
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    renderer.copyGrayscalePlanes(lsb, msb);
+    renderer.displayGrayBuffer();
+  }
+  pagesUntilFullRefresh--;
   renderer.cleanupGrayscaleWithFrameBuffer();
   return true;
 }

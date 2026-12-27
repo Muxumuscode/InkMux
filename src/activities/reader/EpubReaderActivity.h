@@ -32,8 +32,10 @@
 #include "EpubReaderMenuModel.h"
 #include "FootnoteLinkTargets.h"
 #include "GlobalReadingStats.h"
+#include "InkMuxBuild.h"
 #include "ManualPageTurnQueue.h"
 #include "PluginReaderEvents.h"
+#include "PreparedPage.h"
 #include "ReaderButtonShortcuts.h"
 #include "ReaderProgressSaveDebouncer.h"
 #include "ReadingSessionJournal.h"
@@ -45,6 +47,8 @@
 #include "components/OptionPopup.h"
 #include "sync/KeptPosition.h"
 #include "sync/SyncPending.h"
+#include "tts/ReadAloud.h"
+#include "tts/SpeechText.h"
 #if CROSSINK_APP_CAP_TOUCH
 #include "activities/reader/ReaderPinchGesture.h"
 #endif
@@ -210,6 +214,12 @@ class EpubReaderActivity final : public Activity {
   static constexpr uint8_t HEAP_SHAPE_REDRAW_DICT = 1U << 1;
   unsigned long lastPageTurnTime = 0UL;
   std::atomic<unsigned long> pageTurnDuration{0};
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Set by a page turn and taken by the render that paints its page, which
+  // then asks the panel for a wipe in that direction. Both run under RenderLock.
+  enum class PageWipe : uint8_t { None, Forward, Backward };
+  PageWipe pendingPageWipe = PageWipe::None;
+#endif
   ManualPageTurnQueue pendingManualPageTurns;
   QueuedTurnRenderingState queuedTurnRendering;
   bool hyphenationPackChecked = false;
@@ -234,6 +244,21 @@ class EpubReaderActivity final : public Activity {
   int idlePrewarmSpine = -1;
   int idlePrewarmPage = -1;
   int idlePrewarmFontId = 0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The next page, drawn while this one is read, and the buffers of this page
+  // and the one before it, kept from when they were drawn (see PreparedPages).
+  // Any render discards them all, except the one a turn inside the chapter
+  // asks for, which uses the set that names its page, if there is one.
+  ReaderUtils::PreparedPages preparedPages;
+  // Set by such a turn and taken by the render it requests.
+  bool turnMayUsePreparedPage = false;
+  // A turn inside the chapter has just moved section->currentPage: its render
+  // may use a kept set, and the panel's supply starts if there is one.
+  void expectPreparedPageTurn();
+  // Draws the next page into a set of preparedPages. Called with RenderLock held
+  // from the idle loop; a key or touch stops it. True when it used this tick.
+  bool idlePrepareNextPage();
+#endif
   bool paceSampleWarmupPending = true;
   uint32_t sessionStartPaceMillis = 0;
   uint16_t sessionStartPaceSampleCount = 0;
@@ -325,6 +350,10 @@ class EpubReaderActivity final : public Activity {
   OptionPopup quickActionsPopup;
   ReaderButtonShortcuts readerButtonShortcuts;
   bool touchDictionaryLookupHandled = false;
+  // Whether the book has an X-Ray sidecar: lookups then work without a dictionary and ask
+  // it first. Looked for on first use, not at every book open.
+  enum class XRaySidecar : uint8_t { Unchecked, Absent, Present };
+  XRaySidecar xraySidecar = XRaySidecar::Unchecked;
   int pageLoadRetryCount = 0;
   SectionCacheRepairState sectionCacheRepair;
   enum class BookmarkFeedbackType : uint8_t {
@@ -611,6 +640,10 @@ class EpubReaderActivity final : public Activity {
   bool executeLongPowerButtonAction();
   void handleClippingJump(const ClippingJumpResult& clipping);
   bool handleTouchDictionaryLookup();
+  bool hasXRay();
+  // Lets the lookup screen about to open ask the sidecar, with the page on screen as the
+  // last one read. Every such screen's result handler calls xray::clearActiveBook().
+  void beginXRayLookups();
   void openWordSelect(bool framebufferContainsPage, int initialTouchX = -1, int initialTouchY = -1,
                       bool autoLookupInitialWord = false);
   std::unique_ptr<Page> reloadDictionaryLookupPage(int pageOffset = 0);
@@ -620,6 +653,23 @@ class EpubReaderActivity final : public Activity {
   // InkMux Ask Mini: picker, then the request and the restart into its network boot.
   // `preset` is a minimux::Preset value; `typed` is the keyboard question.
   void openAskMini();
+  // Reading aloud (tts/ReadAloud.h, readers with a speaker): pages go to the voice one ahead, and the page on the
+  // screen turns when the voice reaches its end. Turning a page by hand stops it.
+#if INKMUX_VOICE
+  bool readAloudActive = false;
+  bool readAloudHeard = false;
+  int readAloudSpine = 0;
+  int readAloudNextPage = 0;
+  int readAloudShownPage = 0;
+  tts::SpeechTextBuilder readAloudText;
+  bool updateReadAloud();  // true: this loop pass is done
+  void queueReadAloudPages(RenderLock& lock);
+#endif
+  void startReadAloud();
+  void stopReadAloud();
+  void silenceReadAloud();  // stops it and waits for the speaker to be free
+  void askMiniShortcut();   // the menu, or straight to listening (Settings > MiniMux > MiniMux Key)
+  void askMiniByVoice();    // readers with a microphone (minimux/Voice.h)
   void openRateBook();
   // MiniMux's memory of this book (minimux/StoryMemory.h), offline. Previously is the page shown when the book is
   // opened after a while away; GoingOn and Characters answer those picker rows offline, with "Ask online".
@@ -631,7 +681,7 @@ class EpubReaderActivity final : public Activity {
   std::atomic<bool> previouslyPending{false};
   // On close: the last lines read, for the Previously page (offline).
   void noteStoryLeftOff();
-  void sendAskMini(uint8_t preset, const std::string& typed, const std::string& label);
+  void sendAskMini(uint8_t preset, const std::string& typed, const std::string& label, bool spoken = false);
   // Opens the reader menu for the current position (short-press Confirm)
   void openReaderMenu();
   void applyOrientation(uint8_t orientation);
@@ -704,7 +754,12 @@ class EpubReaderActivity final : public Activity {
     cleanImageBasePending = true;
     return true;
   }
-  bool preventAutoSleep() override { return automaticPageTurnActive; }
+  bool preventAutoSleep() override {
+#if INKMUX_VOICE
+    if (readAloudActive && !tts::readAloud.isPaused()) return true;
+#endif
+    return automaticPageTurnActive;
+  }
   // Caller holds RenderLock. Distant partial-cache replay on PSRAM is optional idle work.
   bool sectionBuildNeedsFastTick() const {
     return section && section->isBuilding() &&
@@ -762,9 +817,11 @@ class EpubReaderActivity final : public Activity {
   void setAutoPageTurnIntervalSeconds(uint16_t seconds);
   uint16_t getAutoPageTurnIntervalSeconds() const;
 
+  // lastBuiltChapter, when given, receives the last chapter this call built (-1 for none), also
+  // when it returns false: the caller can tell a book that stopped further on from one that did not.
   static bool prepareBookWhileCharging(const std::string& path, GfxRenderer& renderer,
                                        const SectionBuildOptions& options, bool (*beginWork)(void*) = nullptr,
-                                       void* workContext = nullptr);
+                                       void* workContext = nullptr, int* lastBuiltChapter = nullptr);
 
   // Renders the last saved page to the frame buffer without flushing to display.
   // Used by SleepActivity to prepare the background for the overlay sleep mode.

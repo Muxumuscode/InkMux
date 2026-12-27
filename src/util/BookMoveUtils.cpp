@@ -20,6 +20,7 @@
 #include "sync/BookSyncFile.h"
 #include "sync/ProgressBookIterator.h"
 #include "sync/SyncPending.h"
+#include "xray/XRayBook.h"
 
 namespace {
 constexpr char READ_FOLDER[] = "/Read";
@@ -101,7 +102,12 @@ RenameMigrationResult renameFilePreservingBookState(const std::string& oldPath, 
     if (!recent->title.empty()) title = recent->title;
     author = recent->author;
   }
-  return migrateRenamedBookState(oldPath, newPath, oldCachePath, title, author, bookType);
+  const RenameMigrationResult result = migrateRenamedBookState(oldPath, newPath, oldCachePath, title, author, bookType);
+  // The X-Ray sidecar is named after the book, so it follows a book that kept its new name.
+  if (result == RenameMigrationResult::Success || result == RenameMigrationResult::KeepRenamed) {
+    xray::moveSidecar(oldPath, newPath);
+  }
+  return result;
 }
 
 std::string buildReadFolderDestination(const std::string& srcPath) {
@@ -310,6 +316,9 @@ bool migrateMovedEpubState(const std::string& oldPath, const std::string& newPat
       ok = false;
     }
   }
+
+  // The X-Ray sidecar is named after the book, so it follows it.
+  xray::moveSidecar(oldPath, newPath);
 
   if (!BookmarkStore::migrateForFilePath(oldPath, newPath, title, author, "epub")) {
     LOG_ERR("BookMove", "Failed to migrate bookmarks for moved book %s -> %s", oldPath.c_str(), newPath.c_str());

@@ -15,6 +15,12 @@ class GfxRenderer {
   struct TextCullingScope {
     explicit TextCullingScope(const GfxRenderer&, bool = true) {}
   };
+  // UI scale (boards with BoardProfile::uiScale != 1): the identity here.
+  struct PhysicalScope {
+    explicit PhysicalScope(const GfxRenderer&) {}
+  };
+  void physicalRect(int&, int&, int&, int&) const {}
+  float uiScale() const { return 1.0f; }
   enum Orientation { Portrait, LandscapeClockwise, PortraitInverted, LandscapeCounterClockwise };
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
   int width, height, stride;

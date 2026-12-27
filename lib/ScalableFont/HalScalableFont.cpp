@@ -5,6 +5,7 @@
 #include <Logging.h>
 #include <ShapingTokens.h>
 #include <freertos/task.h>
+#include <strings.h>
 #ifndef SIMULATOR
 #include <Arduino.h>
 #include <esp_task_wdt.h>
@@ -956,7 +957,17 @@ bool HalScalableFont::inspectFile(const char* path, Info& info, bool* unavailabl
     return failed(FontLoadError::Unsupported);
   }
   info.weight = details.weight;
-  info.style = (details.weight >= 600 ? 1 : 0) | (details.italic ? 2 : 0);
+  // Some faces ship upright flags in their italic files (Libre Baskerville,
+  // OpenDyslexic). Their file name says Italic or Oblique; take it from there
+  // rather than lose the style to a duplicate of Regular.
+  bool italic = details.italic;
+  if (!italic) {
+    const char* base = std::strrchr(path, '/');
+    base = base ? base + 1 : path;
+    for (const char* p = base; *p && !italic; ++p)
+      italic = strncasecmp(p, "italic", 6) == 0 || strncasecmp(p, "oblique", 7) == 0;
+  }
+  info.style = (details.weight >= 600 ? 1 : 0) | (italic ? 2 : 0);
   return info.family[0] != '\0';
 }
 const EpdFont* HalScalableFont::atSize(uint8_t points) {

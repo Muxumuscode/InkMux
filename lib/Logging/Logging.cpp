@@ -2,6 +2,10 @@
 
 #include <BoardConfig.h>
 #include <esp_rom_sys.h>
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
 
 #include <atomic>
 #include <cstdio>
@@ -88,6 +92,17 @@ void logPrintf(const char* level, const char* origin, const char* format, ...) {
   // otherwise be silently dropped (e.g. Sticky).
   esp_rom_printf("%s", buf);
 #else
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Global constructors run before the scheduler starts, and the serial object
+  // may not be constructed yet (cross-file construction order is unspecified;
+  // on ESP32-S31 builds UITheme's constructor logs first). The ROM printer is
+  // always usable.
+  if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
+    esp_rom_printf("%s", buf);
+    addToLogRingBuffer(buf);
+    return;
+  }
+#endif
   // HWCDC can briefly report disconnected at the low-power clock. Writing
   // still queues the log and re-arms transmission after that transient.
   logSerial.print(buf);

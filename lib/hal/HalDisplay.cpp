@@ -304,6 +304,13 @@ void HalDisplay::displayGrayBuffer(bool turnOffScreen) {
   einkDisplay.displayGrayBuffer(turnOffScreen);
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool HalDisplay::displayPreparedFrame() {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.displayPreparedFrame();
+}
+#endif
+
 void HalDisplay::writeGrayscalePlaneStrip(bool lsbPlane, const uint8_t* rows, uint16_t yStart, uint16_t numRows) {
   HalSpiBus::Lock spiLock;
   einkDisplay.writeGrayscalePlaneStrip(lsbPlane ? EInkDisplay::GRAY_PLANE_LSB : EInkDisplay::GRAY_PLANE_MSB, rows,
@@ -319,6 +326,13 @@ bool HalDisplay::shouldSkipImageBlanking() const {
 }
 
 bool HalDisplay::supportsStripGrayscale() const { return einkDisplay.supportsStripGrayscale(); }
+
+#if CROSSPOINT_GRAY_UI
+bool HalDisplay::displayGray16Image(const uint8_t* levels, bool fast) {
+  HalSpiBus::Lock spiLock;
+  return einkDisplay.displayGray16Image(levels, true, fast);
+}
+#endif
 
 const char* HalDisplay::getControllerName() const { return einkDisplay.getControllerName(); }
 

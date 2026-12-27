@@ -8,6 +8,7 @@
 #include <MiniMux.h>
 
 #include <string>
+#include <vector>
 
 class Section;
 
@@ -22,6 +23,7 @@ constexpr char DIR_PATH[] = "/.crossmux/ask";
 constexpr char REQUEST_PATH[] = "/.crossmux/ask/request.json";
 constexpr char LABEL_PATH[] = "/.crossmux/ask/question.txt";
 constexpr char ANSWER_PATH[] = "/.crossmux/ask/answer.txt";
+constexpr char VOICE_PATH[] = "/.crossmux/ask/question.wav";  // a spoken question (minimux/Voice.h)
 constexpr char LOOK_PATH[] = "/.crossmux/ask/look.json";
 
 // Marks at the start of a line of text shown by AskMiniActivity (2026-12-24): a heading (bold, space above), a
@@ -59,10 +61,18 @@ bool isConfigured();
 std::string collectPassage(Section& section, int page, int pagesBack = 0);
 
 // Writes the request body and the label shown above the answer. False when the SD write failed.
-bool saveRequest(const minimux::Question& question, const minimux::ReadingContext* reading, const std::string& label);
+bool saveRequest(const minimux::Question& question, const minimux::ReadingContext* reading, const std::string& label,
+                 bool spoken = false);
 bool loadRequest(std::string& body, std::string& label);
 // Writes a ready request body (a follow-up) and its label.
 bool saveRequestBody(const std::string& body, const std::string& label);
+// A spoken question: the recording is its own file, and the request says {"voice": true} (ArduinoJson cannot hold a
+// text as long as a recording). A question with `spoken` set is saved with saveRequest() like any other.
+bool saveVoice(const std::vector<uint8_t>& wav);
+bool isSpoken(const std::string& body);
+bool loadVoiceBase64(std::string& audio);
+// The request with the recording in it, as the brain takes it: "audio" in place of "voice".
+std::string withAudio(const std::string& body, const std::string& audio);
 // Sync Now / "Catch up this book" (2026-12-24): instead of a question, the network boot sends the library, then
 // catches up the story of the EPUB at `bookPath` (empty: the library only), and shows the story so far.
 bool saveSyncRequest(const std::string& bookPath, const std::string& label);
@@ -75,6 +85,7 @@ bool isCheckRequest(const std::string& body);
 // The brain keeps the recent exchanges, so the follow-up reads as part of the same conversation. False when `body`
 // is not a request this firmware wrote.
 bool makeFollowUp(std::string& body, const std::string& typed);
+bool makeSpokenFollowUp(std::string& body);  // the same, for the recording just saved
 
 // The book's text look (font, size, line height, side margin), so the answer reads like the book it was asked
 // from. The reader saves it with the question (per-book settings included); a question from Home has none and

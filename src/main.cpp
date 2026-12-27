@@ -41,7 +41,9 @@ bool t5SafeModeBoot = false;
 
 #include <cstdlib>
 
+#include "InkMuxBuild.h"
 #include "sync/ProgressBookIterator.h"
+#include "tts/ReadAloud.h"
 #include "util/PluginEvents.h"
 #if !defined(SIMULATOR) && !FREEINK_MCU_C3
 #include <XteinkDetect.h>
@@ -95,8 +97,15 @@ enum : int {
 inline esp_reset_reason_t esp_reset_reason() { return ESP_RST_UNKNOWN; }
 inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_WAKEUP_UNDEFINED; }
 #else
+#include <esp_heap_caps.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+#include <HalPanelVcom.h>
+#include <MetalioPlusPanelIdle.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
 #endif
 
 #include <algorithm>
@@ -114,6 +123,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "DeviceCapabilities.h"
 #include "FilenameFontSystem.h"
 #include "GlobalActions.h"
+#include "HapticFeedback.h"
 #include "HyphenationPackStore.h"
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
@@ -142,11 +152,13 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "activities/settings/OtaUpdateActivity.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
+#include "components/icons/hiResIcons.h"
 #include "components/icons/tablerFilledIcons.h"
 #include "fontIds.h"
 #include "minimux/AskMini.h"
 #include "minimux/SleepSync.h"
 #include "network/UsbSerialFileTransfer.h"
+#include "util/ChargePreparationRestartToken.h"
 #ifndef SIMULATOR
 #include "WifiCredentialStore.h"
 #include "network/SleepBookSync.h"
@@ -193,8 +205,14 @@ constexpr unsigned long X4PRO_HOME_KEY_DOUBLE_TAP_MS = 300;
 
 struct QuickLockBadgeBackdrop {
   static constexpr int SIZE = 40;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // SIZE is in UI units: at the Plus's 1.5x UI scale the square is 60 panel
+  // pixels (61 with rounding), which straddle at most nine bytes per row.
+  static constexpr size_t MAX_BYTES = 10 * 64;
+#else
   // A 40 px square can straddle at most six 1-bit framebuffer bytes per row.
   static constexpr size_t MAX_BYTES = 6 * SIZE;
+#endif
 
   std::array<uint8_t, MAX_BYTES> pixels{};
   int x = 0;
@@ -273,17 +291,45 @@ EpdFont bitter16BoldItalicFont(&bitter_16_bolditalic);
 EpdFontFamily bitter16FontFamily(&bitter16RegularFont, &bitter16BoldFont, &bitter16ItalicFont, &bitter16BoldItalicFont);
 
 #endif
-EpdFont smallFont(&inter_8_regular);
+// Boards with a UI scale draw the UI faces from 2-bit data. A 1.5x board has
+// the faces at their drawn sizes (12, 15 and 18 pt); another scale gets the
+// 8, 10 and 12 pt faces scaled at runtime (GfxRenderer::insertUiFont).
+// Unscaled boards keep CrossInk's 1-bit Inter faces; the faces a build does not
+// pick are dropped by the linker. The scaled faces are CrossPoint's Ubuntu ones:
+// CrossInk has no 2-bit Inter faces at the scaled sizes.
+#include <builtinFonts/ubuntu_10_bold_2bit.h>
+#include <builtinFonts/ubuntu_10_regular_2bit.h>
+#include <builtinFonts/ubuntu_12_bold_2bit.h>
+#include <builtinFonts/ubuntu_12_regular_2bit.h>
+#include <builtinFonts/ubuntu_15_bold_2bit.h>
+#include <builtinFonts/ubuntu_15_regular_2bit.h>
+#include <builtinFonts/ubuntu_18_bold_2bit.h>
+#include <builtinFonts/ubuntu_18_regular_2bit.h>
+#include <builtinFonts/ubuntu_8_regular_2bit.h>
+#ifdef SIMULATOR
+// The simulator's board profiles carry no UI scale.
+constexpr bool kScaledUi = false;
+constexpr bool kNativeUiFaces = false;
+#else
+constexpr bool kScaledUi = BoardConfig::DEFAULT_DEVICE.uiScale != 1.0f;
+constexpr bool kNativeUiFaces = BoardConfig::DEFAULT_DEVICE.uiScale == 1.5f;
+#endif
+
+EpdFont smallFont(kNativeUiFaces ? &ubuntu_12_regular_2bit : kScaledUi ? &ubuntu_8_regular_2bit : &inter_8_regular);
 EpdFontFamily smallFontFamily(&smallFont);
 
 const EpdFont uiSymbols10Font(&ui_symbols_10);
 
-EpdFont ui10RegularFont(&inter_10_regular);
-EpdFont ui10BoldFont(&inter_10_bold);
+EpdFont ui10RegularFont(kNativeUiFaces ? &ubuntu_15_regular_2bit
+                        : kScaledUi    ? &ubuntu_10_regular_2bit
+                                       : &inter_10_regular);
+EpdFont ui10BoldFont(kNativeUiFaces ? &ubuntu_15_bold_2bit : kScaledUi ? &ubuntu_10_bold_2bit : &inter_10_bold);
 EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont, nullptr, nullptr, &uiSymbols10Font);
 
-EpdFont ui12RegularFont(&inter_12_regular);
-EpdFont ui12BoldFont(&inter_12_bold);
+EpdFont ui12RegularFont(kNativeUiFaces ? &ubuntu_18_regular_2bit
+                        : kScaledUi    ? &ubuntu_12_regular_2bit
+                                       : &inter_12_regular);
+EpdFont ui12BoldFont(kNativeUiFaces ? &ubuntu_18_bold_2bit : kScaledUi ? &ubuntu_12_bold_2bit : &inter_12_bold);
 EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont, nullptr, nullptr, &uiSymbols10Font);
 
 const char* resetReasonName(const esp_reset_reason_t reason) {
@@ -395,6 +441,7 @@ RTC_NOINIT_ATTR uint32_t silentReaderPageBuildBookHash;
 RTC_NOINIT_ATTR uint32_t silentReaderPageBuildPackedTarget;
 RTC_NOINIT_ATTR uint32_t silentReaderPageBuildFlags;
 RTC_NOINIT_ATTR UsbSleepWakeToken usbSleepWakeToken;
+RTC_NOINIT_ATTR ChargePreparationRestartToken chargePreparationRestartToken;
 #if FREEINK_DEVICE_PICCO
 static SlideSwitchToggle piccoSlideSwitch;
 #endif
@@ -408,6 +455,14 @@ constexpr uint32_t SILENT_REBOOT_READER_CLEAN_IMAGE_BASE = 1U << 0;
 constexpr uint32_t SILENT_READER_PAGE_BUILD_MAGIC = 0xC1EAB017;
 constexpr uint32_t SILENT_READER_PAGE_BUILD_AUTO_TURN = 1U << 0;
 constexpr uint32_t NETWORK_RENDER_TASK_STACK_BYTES = 8192;
+// The ESP32-S31 (Metalio E-Ink 4 Plus) builds scalable fonts too and has the
+// same PSRAM-class memory as an S3, so it takes the S3's render stack sizes
+// (see ActivityManager::ReaderRenderStackBytes).
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+constexpr bool kLargeRenderStacks = true;
+#else
+constexpr bool kLargeRenderStacks = FREEINK_MCU_S3;
+#endif
 
 // How the device is coming back to life, resolved once at boot. Both resume
 // flows suppress the splash and leave the panel holding its pre-boot frame; a
@@ -742,7 +797,7 @@ bool handleGlobalPowerButtonAction(const CrossPointSettings::SHORT_PWRBTN action
     case CrossPointSettings::SHORT_PWRBTN::LIBRARY:
       activityManager.goToLibrary();
       return true;
-#if FREEINK_DEVICE_LILYGO
+#if INKMUX_DEVICE
     case CrossPointSettings::SHORT_PWRBTN::ASK_MINIMUX:
       // The reader opens its own picker (it needs the page). Home opens its menu; anywhere else goes Home first.
       if (activityManager.isReaderActivity()) return false;
@@ -1117,6 +1172,17 @@ bool openScreenForDev(const char* name) {
   return false;
 }
 
+// Clock for the Home-key tap timers. The Metalio boards buffer touch and replay
+// it with capture times after a UI stall, so their double-tap window runs on
+// the touch frame clock; every other board keeps millis().
+unsigned long homeKeyGestureTime() {
+#if !defined(SIMULATOR) && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_METALIO_EINK4_PLUS)
+  return gpio.touchFrameTime();
+#else
+  return millis();
+#endif
+}
+
 bool wasX4ProHomeKeyTapped() {
 #ifdef SIMULATOR
   return simulatorHomeKeyInput.wasTapped();
@@ -1147,6 +1213,8 @@ bool handleX4ProHomeKeyQuickLockUnlock() {
   if (!mappedInputManager.hasHomeKey()) {
     return false;
   }
+  // A screen change discarded the buffered touch a pending tap belonged to.
+  if (mappedInputManager.consumeHomeGestureReset()) x4ProHomeKeyTapPending = false;
 
   const QuickLockTrigger trigger = buttonShortcutController.quickLockTrigger();
   if (trigger == QuickLockTrigger::HomeTap) {
@@ -1159,7 +1227,7 @@ bool handleX4ProHomeKeyQuickLockUnlock() {
     return false;
   }
 
-  const unsigned long now = millis();
+  const unsigned long now = homeKeyGestureTime();
   if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
     x4ProHomeKeyTapPending = false;
   }
@@ -1180,6 +1248,8 @@ bool handleX4ProHomeKeyShortcuts() {
   if (!mappedInputManager.hasHomeKey()) {
     return false;
   }
+  // A screen change discarded the buffered touch a pending tap belonged to.
+  if (mappedInputManager.consumeHomeGestureReset()) x4ProHomeKeyTapPending = false;
 
   // A modal owns Home too. Clear a pending single tap so a gesture started
   // while Quick Actions is open cannot fire after the popup closes.
@@ -1225,7 +1295,7 @@ bool handleX4ProHomeKeyShortcuts() {
   if (doubleTapDisabled) x4ProHomeKeyTapPending = false;
 #endif
 
-  const unsigned long now = millis();
+  const unsigned long now = homeKeyGestureTime();
   bool completedPendingTap = false;
   if (x4ProHomeKeyTapPending && now - lastX4ProHomeKeyTapAt > X4PRO_HOME_KEY_DOUBLE_TAP_MS) {
     // A single-tap action must wait briefly so the reader does not navigate
@@ -1513,13 +1583,20 @@ void runSleepSync(const SleepSyncBook& book, [[maybe_unused]] bool preparingBook
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
   }
+  LOG_INF("SLP", "Sync on Sleep ended: internal free=%u max=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 }
 }  // namespace
 #endif
 
 static void sleepWithChargingPreparation(SleepRequest request) {
-  const bool cableBoot = request.isCableBoot();
+  // True for both starts made only to prepare books: nobody put the reader to
+  // sleep in them, so nothing of a sleep's own bookkeeping is repeated.
+  const bool cableBoot = request.startedOnlyToPrepare();
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
+  HapticFeedback::stop();           // a pulse still playing must not outlast the power cut
+#if INKMUX_VOICE
+  tts::readAloud.shutdown(3000);
+#endif
   if (!cableBoot) APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
   const bool isQuickResumeSleep = SETTINGS.usesQuickResumeSleep(request.allowsTimeoutQuickResume());
@@ -1548,6 +1625,13 @@ static void sleepWithChargingPreparation(SleepRequest request) {
   }
 #endif
   ChargingBookPreparation preparation;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // Sync on Sleep leaves this board's internal heap too broken up for chapter
+  // work: about 95 KB free in blocks of 30 KB at most, where preparing asks for
+  // a block of 48 KB, as laying out a picture does. Only a restart puts the
+  // heap back, so the scan is left to one (see the end of this function).
+  if (!cableBoot) preparation.deferOnLowMemory();
+#endif
   [[maybe_unused]] const bool monochromeSleepFrame =
       activityManager.goToSleep(request, prepare ? &preparation : nullptr, sleepSync, beforePreparation);
   trustedtime::note();
@@ -1649,6 +1733,16 @@ static void sleepWithChargingPreparation(SleepRequest request) {
     ESP.restart();
     return;
   }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && !defined(SIMULATOR)
+  // Everything a sleep saves is saved and the sleep screen is up. Start again
+  // with a clean heap, prepare the books, and sleep from there.
+  if (prepare && preparation.deferred() && ChargingBookPreparation::hasExternalPower()) {
+    LOG_INF("SLP", "Restarting to prepare books");
+    chargePreparationRestartToken.arm(request.trigger == SleepTrigger::Timeout);
+    ESP.restart();
+    return;
+  }
+#endif
   powerManager.startDeepSleep(gpio);
 }
 
@@ -1678,9 +1772,21 @@ void setupDisplayAndFonts(const bool seamless, const bool loadReaderResources, b
   activityManager.begin(useReaderRenderStack ? ActivityManager::ReaderRenderStackBytes
                                              : NETWORK_RENDER_TASK_STACK_BYTES);
 
-  renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
-  renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
-  renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+#if CROSSPOINT_HIRES_UI_ICONS
+  renderer.setHiResIcons(kHiResIcons, sizeof(kHiResIcons) / sizeof(kHiResIcons[0]));
+#endif
+  // UI faces follow the board's UI scale; reader fonts keep their own sizes.
+  // Native-size faces and unscaled boards register the face as it is; any
+  // other scale has the renderer scale the 8, 10 and 12 pt faces at runtime.
+  if (kScaledUi && !kNativeUiFaces) {
+    renderer.insertUiFont(UI_10_FONT_ID, ui10FontFamily);
+    renderer.insertUiFont(UI_12_FONT_ID, ui12FontFamily);
+    renderer.insertUiFont(SMALL_FONT_ID, smallFontFamily);
+  } else {
+    renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
+    renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
+    renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
+  }
   if (builtInUiOnly) return;  // Recovery must not open SD fonts, caches or other private data.
 
   // Initialize font decompressor for compressed reader fonts
@@ -1747,6 +1853,24 @@ void setup() {
   SimulatorLifecycle::restoreSilentRebootToken(silentRebootMagic, silentRebootTarget, silentRebootPayload);
 #endif
   BoardConfig::holdPowerRails();
+#ifdef CROSSINK_PSRAM_MALLOC_THRESHOLD
+  // Plain allocations of this size and above go to PSRAM first, as on the
+  // boards that set CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL for the framework. A
+  // board built on the prebuilt framework keeps that at 4096, which leaves
+  // too little internal RAM for a TLS download next to Wi-Fi and the panel
+  // driver: mbedTLS and the AES driver take theirs from internal RAM only.
+  heap_caps_malloc_extmem_enable(CROSSINK_PSRAM_MALLOC_THRESHOLD);
+#endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // A deep-sleep wake is the power-off fallback (the Plus's only deep sleep),
+  // woken by the expander's INT, which any key or the accelerometer can pull.
+  // Unless the power key is held, sleep again now: before the rest of setup, so
+  // a short press is still down, and without repeating the power-off pulses.
+  if (BoardConfig::isMetalioEInk4Plus() && esp_reset_reason() == ESP_RST_DEEPSLEEP &&
+      !freeink::metalioplus::powerKeyHeld()) {
+    powerManager.sleepOnExpanderKey();
+  }
+#endif
 
   const esp_reset_reason_t rawResetReason = esp_reset_reason();
   if (rawResetReason != ESP_RST_DEEPSLEEP &&
@@ -1755,6 +1879,9 @@ void setup() {
   }
   const esp_sleep_wakeup_cause_t rawWakeupCause = esp_sleep_get_wakeup_cause();
   const bool usbSleepWake = usbSleepWakeToken.consume(rawResetReason == ESP_RST_SW);
+  bool preparationRestartFromTimeout = false;
+  const bool preparationRestart =
+      chargePreparationRestartToken.consume(rawResetReason == ESP_RST_SW, preparationRestartFromTimeout);
   if (libraryScanSleepToken.consume(rawResetReason == ESP_RST_DEEPSLEEP)) library::restoreLibraryIndexAfterSleep();
 
 #ifdef ENABLE_SERIAL_LOG
@@ -1838,7 +1965,7 @@ void setup() {
   // Network screens need the reader-sized render stack on S3, including OTA
   // and KOReader Auth after their Wi-Fi child completes. C3 retains the smaller
   // network stack to preserve internal RAM.
-  const bool useReaderRenderStack = !isNetworkResume || FREEINK_MCU_S3;
+  const bool useReaderRenderStack = !isNetworkResume || kLargeRenderStacks;
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootPayload = 0;
@@ -1859,12 +1986,44 @@ void setup() {
 #if FREEINK_DEVICE_PICCO
   powerManager.restoreBatteryAfterSleep(usbSleepWake);
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  // The AP dropped the S31 for missing ACKs (802.11 reason 34) seconds after
+  // joining and NTP replies went missing. Alongside the profile's 15 dBm TX cap
+  // (applied in HalWifi's esp_wifi_start wrapper): no modem sleep from station
+  // start and 802.11b/g/n only (the S31's 11ax runs on a pre-release driver).
+  // Set before the station connects.
+  WiFi.onEvent(
+      [](arduino_event_id_t, arduino_event_info_t) {
+        esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (err != ESP_OK) LOG_ERR("WIFI", "Disabling power save failed: %d", err);
+        err = esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+        if (err != ESP_OK) LOG_ERR("WIFI", "Limiting to 802.11b/g/n failed: %d", err);
+      },
+      ARDUINO_EVENT_WIFI_STA_START);
+  // The board is told when the radio starts and stops. It acts on it only when
+  // built to hold the panel's XSTL line low while the radio is on, which this
+  // build is not (FREEINK_METALIOPLUS_XSTL_LOW_WITH_RADIO=0, see
+  // MetalioPlusPanelIdle.h).
+  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t) {
+    static bool sta = false;
+    static bool ap = false;
+    if (event == ARDUINO_EVENT_WIFI_STA_START || event == ARDUINO_EVENT_WIFI_STA_STOP) {
+      sta = event == ARDUINO_EVENT_WIFI_STA_START;
+    } else if (event == ARDUINO_EVENT_WIFI_AP_START || event == ARDUINO_EVENT_WIFI_AP_STOP) {
+      ap = event == ARDUINO_EVENT_WIFI_AP_START;
+    } else {
+      return;
+    }
+    freeink::metalioplus::setRadioActive(sta || ap);
+  });
+#endif
 
   const auto wakeupReason = usbSleepWake ? HalGPIO::WakeupReason::PowerButton : gpio.getWakeupReason();
 #ifndef SIMULATOR
   const bool shortPressWakes = readWakeShortPressFromNvs();
+  // The Metalio Plus boots after its power key is released, so it skips the check.
   if (!pending_firmware_boot::pending() && wakeupReason == HalGPIO::WakeupReason::PowerButton && !usbSleepWake &&
-      !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
+      !BoardConfig::isMetalioEInk4Plus() && !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected()) &&
       !gpio.verifyPowerButtonWakeup(shortPressWakes, CrossPointSettings::POWER_BUTTON_LONG_PRESS_MS)) {
     LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
     powerManager.startDeepSleep(gpio);
@@ -1956,55 +2115,71 @@ void setup() {
     mappedInputManager.suppressNextPowerRelease();
     mappedInputManager.suppressNextPowerConfirmRelease();
   }
-  switch (wakeupReason) {
-    case HalGPIO::WakeupReason::PowerButton:
-      break;
-    case HalGPIO::WakeupReason::AfterUSBPower:
-      if (pending_firmware_boot::pending()) break;  // First boot must not go back to sleep before verification.
+  if (preparationRestart) {
+    // The reader is asleep as far as its owner knows: prepare the books and
+    // sleep, or sleep at once when there is nothing to prepare after all.
+#ifndef SIMULATOR
+    if (deviceSupportsChargePreparation() && Storage.begin()) {
+      cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
+      if (!cablePreparation && !Storage.shutdown()) LOG_ERR("BOOT", "Preparation restart: storage shutdown failed");
+    }
+#endif
+    if (!cablePreparation) {
+      LOG_INF("BOOT", "Preparation restart: nothing to prepare, returning to sleep");
+      powerManager.startDeepSleep(gpio);
+      return;
+    }
+    LOG_INF("BOOT", "Preparation restart: preparing books");
+  } else
+    switch (wakeupReason) {
+      case HalGPIO::WakeupReason::PowerButton:
+        break;
+      case HalGPIO::WakeupReason::AfterUSBPower:
+        if (pending_firmware_boot::pending()) break;  // First boot must not go back to sleep before verification.
 #if FREEINK_DEVICE_EEGO_A4
-      // Native-USB resets after flashing can report POWERON. Keep A4 awake
-      // so a flash or USB Drive exit cannot immediately send it back to sleep.
-      LOG_INF("BOOT", "AfterUSBPower route: continuing EEGO A4 boot");
-      break;
+        // Native-USB resets after flashing can report POWERON. Keep A4 awake
+        // so a flash or USB Drive exit cannot immediately send it back to sleep.
+        LOG_INF("BOOT", "AfterUSBPower route: continuing EEGO A4 boot");
+        break;
 #endif
       // Some boards power up on cable insertion. Inspect the card before the
       // early USB sleep route, without opening Home or starting a reader session.
 #ifndef SIMULATOR
-      if (deviceSupportsChargePreparation() && Storage.begin()) {
-        cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
-        if (cablePreparation) break;
-        if (!Storage.shutdown()) {
-          LOG_ERR("BOOT", "USB sleep storage shutdown failed");
-          break;
+        if (deviceSupportsChargePreparation() && Storage.begin()) {
+          cablePreparation = APP_STATE.loadFromFile() && !APP_STATE.chargePreparationFolder.empty();
+          if (cablePreparation) break;
+          if (!Storage.shutdown()) {
+            LOG_ERR("BOOT", "USB sleep storage shutdown failed");
+            break;
+          }
         }
-      }
 #endif
-      LOG_INF("BOOT", "AfterUSBPower route: returning to sleep");
+        LOG_INF("BOOT", "AfterUSBPower route: returning to sleep");
 #if FREEINK_DEVICE_PICCO
-      // Keep the retained screen and use the normal USB sleep/wake path.
-      Frontlight.begin(0, 0, false);
-      putTiltSensorToSleepForDeepSleep();
-      {
-        // A cable-only boot reaches this path before the normal settings load.
-        const bool buttonPressed = holdPiccoUsbSleep();
-        if (buttonPressed) {
-          usbSleepWakeToken.arm();
-          ESP.restart();
-          return;
+        // Keep the retained screen and use the normal USB sleep/wake path.
+        Frontlight.begin(0, 0, false);
+        putTiltSensorToSleepForDeepSleep();
+        {
+          // A cable-only boot reaches this path before the normal settings load.
+          const bool buttonPressed = holdPiccoUsbSleep();
+          if (buttonPressed) {
+            usbSleepWakeToken.arm();
+            ESP.restart();
+            return;
+          }
         }
-      }
 #endif
-      powerManager.startDeepSleep(gpio);
-      return;
-    case HalGPIO::WakeupReason::AfterFlash:
-      // After flashing, just proceed to boot
-      LOG_INF("BOOT", "AfterFlash route: continuing boot");
-      break;
-    case HalGPIO::WakeupReason::Other:
-    default:
-      LOG_INF("BOOT", "Other wake route: continuing boot");
-      break;
-  }
+        powerManager.startDeepSleep(gpio);
+        return;
+      case HalGPIO::WakeupReason::AfterFlash:
+        // After flashing, just proceed to boot
+        LOG_INF("BOOT", "AfterFlash route: continuing boot");
+        break;
+      case HalGPIO::WakeupReason::Other:
+      default:
+        LOG_INF("BOOT", "Other wake route: continuing boot");
+        break;
+    }
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
@@ -2071,6 +2246,12 @@ void setup() {
     SETTINGS.pluginsEnabled = 0;
   }
 #endif
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  HalPanelVcom::setMv(SETTINGS.panelVcomTargetMv());
+  // The factory's panel record is read once, in the background (the Bluetooth
+  // audio chip takes a second or two); syncPanelVcom() stores the answer.
+  if (SETTINGS.panelVcomRecordMv == CrossPointSettings::PANEL_VCOM_RECORD_UNREAD) HalPanelVcom::startRecordRead();
+#endif
 #if FREEINK_DEVICE_EEGO_A4
   // Up + Down resets EEGO, so every boot must restore touch as the recovery path.
   SETTINGS.disableReaderTouchscreen = 0;
@@ -2132,7 +2313,8 @@ void setup() {
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn && !cablePreparation);
   if (cablePreparation) {
     setupDisplayAndFonts(true, true, true);
-    SleepRequest request{.trigger = SleepTrigger::CableBoot};
+    SleepRequest request{.trigger = preparationRestart ? SleepTrigger::PreparationRestart : SleepTrigger::CableBoot};
+    request.sleptOnTimeout = preparationRestartFromTimeout;
 #if FREEINK_DEVICE_PICCO
     request.hasSavedPage = Storage.exists(SLEEP_FRAME_FILE) && loadSleepFrameBuffer(/*consume=*/false);
 #endif
@@ -2449,6 +2631,24 @@ static void idleDisplayWhileAwake() {
 #endif
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// Keeps the panel supply on the Panel Voltage setting, and stores the factory's
+// panel record once the background read started in setup() has an answer. A
+// chip that did not answer is asked again at the next boot.
+void syncPanelVcom() {
+  if (SETTINGS.panelVcomRecordMv == CrossPointSettings::PANEL_VCOM_RECORD_UNREAD) {
+    uint16_t recordMv = 0;
+    const auto state = HalPanelVcom::recordState(&recordMv);
+    const bool found = state == HalPanelVcom::RecordState::Found;
+    if (found || state == HalPanelVcom::RecordState::NoRecord) {
+      SETTINGS.panelVcomRecordMv = found ? recordMv : CrossPointSettings::PANEL_VCOM_RECORD_NONE;
+      if (!SETTINGS.saveToFile()) LOG_ERR("VCOM", "Could not save the factory panel record");
+    }
+  }
+  HalPanelVcom::setMv(SETTINGS.panelVcomTargetMv());
+}
+#endif
+
 static bool buttonOrTouchActivity() {
 #if CROSSINK_APP_CAP_TOUCH
   if (gpio.wasTouchActivity()) return true;
@@ -2574,6 +2774,9 @@ void loop() {
   }
 
   renderer.setFadingFix(SETTINGS.fadingFix && CrossPointSettings::fadingFixSupported());
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+  syncPanelVcom();
+#endif
 
   // ROM logging works even when Arduino Serial reports no connected listener.
   if ((Serial || FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF) && millis() - lastMemPrint >= 10000) {

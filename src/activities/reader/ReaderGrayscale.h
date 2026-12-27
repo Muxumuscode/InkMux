@@ -14,6 +14,11 @@ void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
   if (!renderer.storeBwBuffer()) {
     LOG_ERR("READER", "Failed to store BW buffer for anti-aliasing");
     // Combined drivers still owe the page its initial B/W presentation.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // The EPDiy driver only stages a combined base and paints nothing on
+    // cleanup, so show the page in black and white here.
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+#endif
     renderer.cleanupGrayscaleWithFrameBuffer();
     return;
   }

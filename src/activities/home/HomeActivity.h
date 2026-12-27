@@ -121,6 +121,9 @@ class HomeActivity final : public Activity {
   void onGamesOpen();
   // InkMux Ask Mini: a typed question (restarts into its network boot) or the last answer.
   void onAskMiniOpen();
+  // cppcheck-suppress unusedPrivateFunction ; used on the InkMux readers
+  void askMiniShortcut();
+  void askMiniByVoice();  // readers with a microphone (minimux/Voice.h)
   void onBugoutOpen();
   static void onPluginsOpen();
   void onReadingStatsOpen();
