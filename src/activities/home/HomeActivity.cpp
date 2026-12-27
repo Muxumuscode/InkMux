@@ -661,6 +661,7 @@ bool HomeActivity::loadCoverGridThumbnails() {
           thumb.getHeight() == thumbPixelHeight && thumb.rewindToData() == BmpReaderError::Ok &&
           thumbFile.position() + static_cast<uint64_t>(thumb.getRowBytes()) * thumbPixelHeight <= thumbFile.size();
       thumbFile.close();
+      // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
       if (matches && !thumbWantsGrayCopy(book, thumbPath)) continue;
       // An interrupted write may have a correct header but no usable pixels. A
       // thumbnail made again only for its gray copy stays in use if that fails.

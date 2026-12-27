@@ -107,6 +107,7 @@ bool displayDeferredGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh,
 // for them. It then shows the framebuffer through that frame, redoing only
 // what was drawn into the framebuffer since (the status bar); if another
 // frame came between, it says no and the three calls below do the work.
+// cppcheck-suppress constParameterReference ; it draws to the panel
 inline bool displayPreparedGrayscale(GfxRenderer& renderer, int& pagesUntilFullRefresh, const uint8_t* lsb,
                                      const uint8_t* msb, const bool frameAhead = false) {
   if (pagesUntilFullRefresh <= 1 || !renderer.combinesGrayscaleBase() || !lsb || !msb) return false;

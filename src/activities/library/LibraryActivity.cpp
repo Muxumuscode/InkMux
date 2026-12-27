@@ -898,8 +898,10 @@ void LibraryActivity::latchInput() {
     const bool rows = plusCoverGrid() && gridEnabled();
     using Button = MappedInputManager::Button;
     buttonNavigator.onNextRelease(
+        // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
         [&] { queueInput(rows && !mappedInput.upDownPressIsBezelKey(Button::Down) ? Type::RowDown : Type::Next); });
     buttonNavigator.onPreviousRelease(
+        // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
         [&] { queueInput(rows && !mappedInput.upDownPressIsBezelKey(Button::Up) ? Type::RowUp : Type::Previous); });
     buttonNavigator.onNextContinuous([&] { queueInput(Type::NextPage); });
     buttonNavigator.onPreviousContinuous([&] { queueInput(Type::PreviousPage); });
@@ -1658,9 +1660,10 @@ bool LibraryActivity::loadGridCover(const int row) {
   if (!recent || recent->coverState == RecentBook::CoverState::Missing) return false;
   if (!FsHelpers::hasEpubExtension(book.path) && !FsHelpers::hasXtcExtension(book.path)) return false;
   const std::string thumbPath = UITheme::getCoverThumbPath(recent->coverBmpPath, gridCoverWidth, gridCoverHeight);
-  if (hasValidGridThumb(thumbPath, UITheme::coverThumbPixels(gridCoverWidth),
-                        UITheme::coverThumbPixels(gridCoverHeight)) &&
-      !gridThumbWantsGrayCopy(thumbPath))
+  const bool upToDate = !gridThumbWantsGrayCopy(thumbPath);
+  // cppcheck-suppress knownConditionTrueFalse ; only the Metalio E-Ink 4 Plus answers yes
+  if (upToDate && hasValidGridThumb(thumbPath, UITheme::coverThumbPixels(gridCoverWidth),
+                                    UITheme::coverThumbPixels(gridCoverHeight)))
     return false;
   if (FsHelpers::hasEpubExtension(book.path)) {
     Epub epub(book.path, "/.crosspoint");

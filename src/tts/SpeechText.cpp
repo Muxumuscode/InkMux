@@ -1,7 +1,9 @@
 // From Zentalio (mikstraz/Zentalio, src/tts, MIT).
 #include "SpeechText.h"
 
+#include <algorithm>
 #include <initializer_list>
+#include <iterator>
 
 namespace tts {
 namespace {
@@ -13,6 +15,7 @@ bool isLower(const char c) { return c >= 'a' && c <= 'z'; }
 // Byte length of the UTF-8 sequence at text[i] if it is one of `marks`.
 size_t matchAny(std::string_view text, const size_t i, std::initializer_list<std::string_view> marks) {
   for (const auto mark : marks) {
+    // cppcheck-suppress useStlAlgorithm ; the length is the answer, not the mark
     if (text.substr(i, mark.size()) == mark) return mark.size();
   }
   return 0;
@@ -68,16 +71,9 @@ bool restOfCommonWord(const char initial, std::string_view rest) {
   if (rest.size() > sizeof(lower)) return false;
   for (size_t i = 0; i < rest.size(); ++i) lower[i] = lowered(rest[i]);
   const std::string_view wanted(lower, rest.size());
-  if (initial == 'A') {
-    for (const auto word : AFTER_A) {
-      if (word == wanted) return true;
-    }
-  } else {
-    for (const auto word : AFTER_I) {
-      if (word == wanted) return true;
-    }
-  }
-  return false;
+  const auto isWanted = [wanted](const std::string_view word) { return word == wanted; };
+  if (initial == 'A') return std::any_of(std::begin(AFTER_A), std::end(AFTER_A), isWanted);
+  return std::any_of(std::begin(AFTER_I), std::end(AFTER_I), isWanted);
 }
 
 // Whether an initial letter is a word by itself and not the first letter of
@@ -181,9 +177,9 @@ size_t SpeechChunker::boundaryWithin(const size_t limit) const {
       i = end - 1;
       continue;
     }
-    size_t next = end;
-    while (next < text.size() && isSpace(text[next])) ++next;
-    if (next < text.size() && isLower(text[next])) {
+    size_t following = end;
+    while (following < text.size() && isSpace(text[following])) ++following;
+    if (following < text.size() && isLower(text[following])) {
       i = end - 1;
       continue;
     }

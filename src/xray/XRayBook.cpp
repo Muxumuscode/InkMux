@@ -50,7 +50,7 @@ std::string sidecarPath(const std::string& bookPath) {
   const size_t slash = bookPath.find_last_of('/');
   const size_t dot = bookPath.find_last_of('.');
   const bool hasExtension = dot != std::string::npos && dot > 0 && (slash == std::string::npos || dot > slash + 1);
-  return bookPath.substr(0, hasExtension ? dot : std::string::npos) + SIDECAR_SUFFIX;
+  return (hasExtension ? bookPath.substr(0, dot) : bookPath) + SIDECAR_SUFFIX;
 }
 
 // Tells the caller once that the lookup is about to take a while.

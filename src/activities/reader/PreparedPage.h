@@ -103,6 +103,7 @@ struct PreparedPages {
 
   PreparedPage* find(const int spine, const int page) {
     for (auto& set : sets) {
+      // cppcheck-suppress useStlAlgorithm ; three items read better as a loop
       if (set.holds(spine, page)) return &set;
     }
     return nullptr;
