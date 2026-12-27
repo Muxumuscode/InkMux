@@ -13,10 +13,10 @@
 
 // InkMux has two builds for each of its readers (2026-12-24):
 // - InkMux (env:lilygo, env:metalio_eink4_plus): the public firmware.
-// - InkMux Prime (env:lilygo-prime, env:metalio-prime, -DINKMUX_PRIME=1): the owner's personal build. It adds what only
-// works with the
-//   owner's own services: MiniMux, the reading companion backed by a private brain (Ask MiniMux, the sleep sync,
-//   the story memory, the Previously page and Settings > MiniMux). Its update file has its own name (OtaUpdater).
+// - InkMux Prime (env:lilygo-prime, env:metalio-prime, -DINKMUX_PRIME=1): the owner's personal build. It adds what
+//   only works with the owner's own services: MiniMux, the reading companion backed by a private brain (Ask MiniMux,
+//   the sleep sync, the story memory, the Previously page and Settings > MiniMux). Its update file has its own name
+//   (OtaUpdater).
 // Prime-only code is compiled in both builds and hidden in the public one, so each CrossInk release is merged once.
 #ifndef INKMUX_PRIME
 #define INKMUX_PRIME 0
