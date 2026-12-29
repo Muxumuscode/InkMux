@@ -91,6 +91,15 @@ server certificates yet, which is one more reason to give the key a limit.
 
 Everything else I'm building is on [projects.maxmetrics.org](https://projects.maxmetrics.org).
 
+## How it's tested
+
+- **Every change is checked automatically** before it is merged: the firmware is built, the code is analysed for mistakes, and the firmware update and
+  recovery code is tested, because a bad update can lock you out of a reader.
+- **The emergency cards are cross-checked with Bugout Kit:** the same question must bring up the same card on the reader as in Bugout Kit's own app.
+- **More than 50 tests of InkMux's own features:** the reading companion, reading aloud, and updates. They come on top of the large test suite that CrossInk brings.
+- **A real reader has the last word.** Releases for the T5 are used on a LilyGo T5 first. Anything that has not run on real hardware is marked
+  that way on this page.
+
 ## Builds
 
 - **InkMux** (`pio run -e lilygo`): the public T5 firmware, with MiniMux on your OpenRouter key.
