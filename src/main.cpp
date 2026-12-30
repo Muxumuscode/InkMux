@@ -1828,12 +1828,39 @@ static void finishBootInput() {
   }
 }
 
-// Main-task only; called before the first render or while holding RenderLock.
-static void applyDarkModeSchedule(const bool atBoot) {
+// Main task only. Both schedules use the same trusted UTC sample and display offset.
+static uint64_t lightBoundaryKey = 0;
+static bool darkWakePending = false;
+
+static DailySchedule::Boundary lightBoundary(int64_t now) {
+  return FrontlightSchedule::latestBoundary(now, SETTINGS.clockUtcOffsetQ, SETTINGS.frontlightScheduleEnabled != 0,
+                                            SETTINGS.frontlightScheduleStart, SETTINGS.frontlightScheduleEnd);
+}
+
+static void updateScheduledLight(int64_t now) {
+  const auto boundary = lightBoundary(now);
+  if (!boundary.isNew(lightBoundaryKey) || !Frontlight.present()) return;
+  lightBoundaryKey = boundary.key;
+  if (buttonShortcutController.isQuickLocked()) {
+    // Keep the panel dark until the lock is released.
+    APP_STATE.quickLockRestoreFrontlight = boundary.on;
+  } else if (Frontlight.isOn() != boundary.on) {
+    Frontlight.setOn(boundary.on);
+    activityManager.requestUpdate();
+  }
+  SETTINGS.frontlightOn = boundary.on ? 1 : 0;
+  LOG_INF("LIGHT", "Schedule applied: %s", boundary.on ? "on" : "off");
+}
+
+static void applyDarkModeSchedule(const bool atBoot, int64_t now) {
   if (!SETTINGS.darkModeScheduleEnabled || SETTINGS.slideSwitchControlsDarkMode()) return;
-  const auto boundary = DarkModeSchedule::latestBoundary(trustedtime::wallNow(), SETTINGS.clockUtcOffsetQ,
-                                                         SETTINGS.darkModeOnSlot, SETTINGS.darkModeOffSlot);
-  if (!boundary.isNew(SETTINGS.darkModeAppliedBoundary)) return;
+  const auto boundary = DarkModeSchedule::latestBoundary(now, SETTINGS.clockUtcOffsetQ, SETTINGS.darkModeOnSlot,
+                                                         SETTINGS.darkModeOffSlot);
+  // A real wake ends a manual override, even when time only becomes valid after boot.
+  if (boundary.key == 0) return;
+  const bool apply = boundary.shouldApply(SETTINGS.darkModeAppliedBoundary, darkWakePending, SETTINGS.screenInverted != 0);
+  darkWakePending = false;
+  if (!apply) return;
 
   const bool changed = (SETTINGS.screenInverted != 0) != boundary.on;
   SETTINGS.screenInverted = boundary.on ? 1 : 0;
@@ -2293,22 +2320,12 @@ void setup() {
   const bool wasLightOnBeforeSleep =
       isSilentReboot && isValidSilentTarget && hasRestartFrontlight ? restartFrontlightOn : SETTINGS.frontlightOn != 0;
   const bool preserveLightAcrossRestart = FrontlightSchedule::shouldPreserveLightAcrossRestart(isSilentReboot);
-  bool restoreLightOn = FrontlightSchedule::shouldRestoreLightOnStart(
-      preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0, wasLightOnBeforeSleep);
-  if (FrontlightSchedule::shouldApplyOnWakeSchedule(preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0,
-                                                    wasLightOnBeforeSleep) &&
-      FrontlightSchedule::hasCompleteWindow(SETTINGS.frontlightScheduleEnabled != 0, SETTINGS.frontlightScheduleStart,
-                                            SETTINGS.frontlightScheduleEnd)) {
-    uint8_t utcHour = 0;
-    uint8_t utcMinute = 0;
-    if (halClock.getTime(utcHour, utcMinute)) {
-      const uint16_t localTimeOfDay = FrontlightSchedule::localTimeOfDay(utcHour, utcMinute, SETTINGS.clockUtcOffsetQ);
-      restoreLightOn = FrontlightSchedule::containsTimeOfDay(SETTINGS.frontlightScheduleStart,
-                                                             SETTINGS.frontlightScheduleEnd, localTimeOfDay);
-    } else {
-      restoreLightOn = false;
-    }
-  }
+  const auto scheduleNow = trustedtime::wallNow();
+  const auto light = lightBoundary(scheduleNow);
+  lightBoundaryKey = light.key;
+  const bool restoreLightOn = FrontlightSchedule::lightOnAtBoot(
+      preserveLightAcrossRestart, SETTINGS.frontlightRestoreOnWake != 0, wasLightOnBeforeSleep, light);
+  if (!isSilentReboot && !cablePreparation && light.key != 0) SETTINGS.frontlightOn = restoreLightOn ? 1 : 0;
   LOG_DBG("LIGHT", "Frontlight boot state: %s (silent=%d)", restoreLightOn ? "on" : "off", isSilentReboot ? 1 : 0);
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn && !cablePreparation);
   if (cablePreparation) {
@@ -2322,7 +2339,8 @@ void setup() {
     return;
   }
 
-  applyDarkModeSchedule(/*atBoot=*/true);
+  darkWakePending = !isSilentReboot;
+  applyDarkModeSchedule(/*atBoot=*/true, scheduleNow);
   LOG_DBG("MAIN", "Starting CrossInk version %s", AppVersion::version());
   logMemoryStats("Boot");
 
@@ -2757,14 +2775,19 @@ void loop() {
     if (lock.ownsLock()) slideSwitchChanged = handleSlideSwitch();
   }
 #endif
-  if (SETTINGS.darkModeScheduleEnabled) {
+  const bool scheduleLight = FrontlightSchedule::hasCompleteWindow(
+      SETTINGS.frontlightScheduleEnabled != 0, SETTINGS.frontlightScheduleStart, SETTINGS.frontlightScheduleEnd);
+  if (!scheduleLight) lightBoundaryKey = 0;
+  if (SETTINGS.darkModeScheduleEnabled || scheduleLight) {
     static unsigned long lastScheduleCheck = 0;
     const auto now = millis();
     if (now - lastScheduleCheck >= 5000) {
       RenderLock lock(RenderLock::Mode::Try);
       if (lock.ownsLock()) {
         lastScheduleCheck = now;
-        applyDarkModeSchedule(/*atBoot=*/false);
+        const auto scheduleNow = trustedtime::wallNow();
+        if (scheduleLight) updateScheduledLight(scheduleNow);
+        applyDarkModeSchedule(/*atBoot=*/false, scheduleNow);
       }
     }
   }

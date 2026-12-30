@@ -32,9 +32,15 @@ TEST(DarkModeSchedule, DaytimeWindowAndQuarterHourTimezone) {
   EXPECT_TRUE(latestBoundary(midnight + 3 * hour, 28, on, off).on);  // previous evening in UTC-5
 }
 
-TEST(DarkModeSchedule, PreservesManualOverrideThroughRebootUntilNextBoundary) {
+TEST(DarkModeSchedule, ManualOverrideEndsAtRegularWakeOrNextBoundary) {
   const auto initialNight = latestBoundary(midnight + 2 * hour, utc, on, off);
   const auto persisted = initialNight.key;
+  EXPECT_FALSE(initialNight.shouldApply(persisted, false, false));
+  EXPECT_TRUE(initialNight.shouldApply(persisted, true, false));
+  EXPECT_FALSE(initialNight.shouldApply(persisted, true, true));
+  const auto daytime = latestBoundary(midnight + 12 * hour, utc, on, off);
+  EXPECT_TRUE(daytime.shouldApply(daytime.key, true, true));
+  EXPECT_FALSE(latestBoundary(0, utc, on, off).shouldApply(persisted, true, true));
   EXPECT_FALSE(latestBoundary(midnight + 6 * hour, utc, on, off).isNew(persisted));
   EXPECT_TRUE(latestBoundary(midnight + 8 * hour, utc, on, off).isNew(persisted));
   const auto wokeAfterMoreThanOneDay = latestBoundary(midnight + 26 * hour, utc, on, off);

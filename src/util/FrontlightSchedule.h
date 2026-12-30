@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include "DailySchedule.h"
 
 // Daily frontlight schedules are stored as local minutes since midnight.
 // Keeping the policy free of hardware dependencies lets boot code and host
@@ -31,9 +31,15 @@ constexpr bool shouldRestoreLightOnStart(const bool preserveLightAcrossRestart, 
   return wasLightOnBeforeSleep && (preserveLightAcrossRestart || restoreOnWake);
 }
 
-constexpr bool shouldApplyOnWakeSchedule(const bool preserveLightAcrossRestart, const bool restoreOnWake,
-                                         const bool wasLightOnBeforeSleep) {
-  return !preserveLightAcrossRestart && (!restoreOnWake || !wasLightOnBeforeSleep);
+constexpr DailySchedule::Boundary latestBoundary(int64_t utcSeconds, uint8_t utcOffsetQ, bool enabled,
+                                                 uint16_t start, uint16_t end) {
+  if (!hasCompleteWindow(enabled, start, end)) return {};
+  return DailySchedule::latestBoundary(utcSeconds, utcOffsetQ, start, end, kMinutesPerDay);
+}
+
+constexpr bool lightOnAtBoot(bool silent, bool restore, bool previous, DailySchedule::Boundary boundary) {
+  if (!silent && boundary.key != 0) return boundary.on;
+  return shouldRestoreLightOnStart(silent, restore, previous);
 }
 
 constexpr TimeOfDay timeOfDayFromMinutes(const uint16_t timeOfDay) {

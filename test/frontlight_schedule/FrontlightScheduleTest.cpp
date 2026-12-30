@@ -14,11 +14,22 @@ TEST(FrontlightSchedule, DisabledOrIncompleteWindowIsInactive) {
   EXPECT_FALSE(FrontlightSchedule::hasCompleteWindow(true, timeOfDay(18), FrontlightSchedule::kUnsetTimeOfDay));
 }
 
-TEST(FrontlightSchedule, RestoreOnWakeFallsThroughToScheduleOnlyWhenPreviouslyOff) {
-  EXPECT_FALSE(FrontlightSchedule::shouldApplyOnWakeSchedule(false, true, true));
-  EXPECT_TRUE(FrontlightSchedule::shouldApplyOnWakeSchedule(false, true, false));
-  EXPECT_TRUE(FrontlightSchedule::shouldApplyOnWakeSchedule(false, false, true));
-  EXPECT_FALSE(FrontlightSchedule::shouldApplyOnWakeSchedule(true, false, false));
+TEST(FrontlightSchedule, ScheduleWinsOverRestoreAndFollowsMinuteTransitions) {
+  using namespace FrontlightSchedule;
+  constexpr int64_t midnight = 1764547200 + 4 * 3600;  // Local midnight in UTC-4.
+  const auto at = [](int minute) {
+    return latestBoundary(midnight + minute * 60, 32, true, timeOfDay(21, 13), timeOfDay(7, 5));
+  };
+  const auto morning = at(timeOfDay(7, 5));
+  EXPECT_TRUE(at(timeOfDay(7, 4)).on);
+  EXPECT_FALSE(lightOnAtBoot(false, true, true, morning));
+  EXPECT_TRUE(lightOnAtBoot(false, false, false, at(timeOfDay(21, 13))));
+  EXPECT_FALSE(at(timeOfDay(21, 12)).isNew(morning.key));
+  EXPECT_TRUE(at(timeOfDay(21, 13)).isNew(morning.key));
+  EXPECT_EQ(at(0).key, at(-1).key);
+  EXPECT_TRUE(lightOnAtBoot(false, true, true, {}));
+  EXPECT_FALSE(lightOnAtBoot(false, false, true, {}));
+  EXPECT_FALSE(latestBoundary(0, 32, true, 1, 2).isNew(0));
 }
 
 TEST(FrontlightSchedule, SilentRestartPreservesLightStateWithoutWakePolicy) {
@@ -28,10 +39,8 @@ TEST(FrontlightSchedule, SilentRestartPreservesLightStateWithoutWakePolicy) {
       /*preserveLightAcrossRestart=*/true, /*restoreOnWake=*/false, /*wasLightOnBeforeSleep=*/true));
   EXPECT_FALSE(FrontlightSchedule::shouldRestoreLightOnStart(
       /*preserveLightAcrossRestart=*/true, /*restoreOnWake=*/true, /*wasLightOnBeforeSleep=*/false));
-  EXPECT_FALSE(FrontlightSchedule::shouldApplyOnWakeSchedule(
-      /*preserveLightAcrossRestart=*/true, /*restoreOnWake=*/false, /*wasLightOnBeforeSleep=*/true));
-  EXPECT_FALSE(FrontlightSchedule::shouldApplyOnWakeSchedule(
-      /*preserveLightAcrossRestart=*/true, /*restoreOnWake=*/true, /*wasLightOnBeforeSleep=*/false));
+  EXPECT_TRUE(FrontlightSchedule::lightOnAtBoot(true, false, true, {1, false}));
+  EXPECT_FALSE(FrontlightSchedule::lightOnAtBoot(true, true, false, {1, true}));
 }
 
 TEST(FrontlightSchedule, SameEndpointIsAnEmptyWindow) {

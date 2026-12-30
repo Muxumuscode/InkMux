@@ -49,6 +49,8 @@ InkMux was called CrossMux until 2026-12-24. MiniMux's library sync and ratings 
 
 ### Fixed
 
+- Dark mode and the frontlight follow their schedules on wake and while reading. A valid frontlight schedule takes priority over Restore Light on Wake. Manual changes last until the next scheduled transition or regular wake.
+
 - MiniMux with your own OpenRouter key: the *smarter* model choice works again. OpenRouter withdrew Gemini 2.5 Flash, so it is now Gemini 3.1 Flash Lite, and if a built-in model is ever withdrawn again the other one answers. *Other Model* is never changed for you.
 - Saved Wi-Fi no longer gives up after 7 seconds when the router has already accepted the reader but is slow to hand out an address; it waits up to 15 seconds instead of scanning and joining again.
 - An HTTPS request sent right after Wi-Fi connects (Ask MiniMux) no longer restarts the reader when the background clock sync is still looking up its server.
