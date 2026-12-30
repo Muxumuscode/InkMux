@@ -873,10 +873,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   enum class SlideSwitchAction : uint8_t { Light, NightMode, TouchControls, TiltPageTurn };
   uint8_t slideSwitchAction = static_cast<uint8_t>(SlideSwitchAction::Light);
 #endif
-  // When enabled, restore a previously-on light after sleep. A previous off
-  // state falls through to a complete schedule.
+  // Fallback when no complete schedule or reliable time is available.
   uint8_t frontlightRestoreOnWake = 1;
-  // Daily wake-only schedule, in local minutes since midnight.
+  // Daily schedule in local minutes since midnight.
   // An unset endpoint keeps the schedule inactive; its value is retained while
   // the schedule toggle is off so it can be re-enabled without re-entry.
   uint8_t frontlightScheduleEnabled = 0;

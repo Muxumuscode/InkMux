@@ -1,0 +1,78 @@
+name: InkMux T5 release
+on:
+  push:
+    branches: [fix/wake-display-schedules, main]
+    paths: ['.github/workflows/inkmux-t5.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: InkMux T5 v2.1.0.2')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: lilygo
+            stem: inkmux-t5
+          - target: lilygo-prime
+            stem: inkmux-prime-t5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-platformio
+        with:
+          cache-scope: ${{ matrix.target }}
+          cache-packages: 'false'
+      - name: Build and package T5
+        env:
+          TARGET: ${{ matrix.target }}
+          STEM: ${{ matrix.stem }}
+        run: |
+          set -euo pipefail
+          pio run -e "$TARGET" -j 2 | tee build.log
+          grep -F 'InkMux build version: 2.1.0.2' build.log
+          python scripts/lilygo/make_otadata.py 0 otadata.bin
+          dir=".pio/build/$TARGET"
+          test -s "$dir/firmware.bin"
+          test "$(stat -c %s "$dir/firmware.bin")" -le $((0x640000))
+          mkdir out
+          cp "$dir/firmware.bin" "out/$STEM-app.bin"
+          uvx --from esptool==5.1.0 esptool --chip esp32s3 merge-bin -o "out/$STEM-full.bin" \
+            0x0 "$dir/bootloader.bin" 0x8000 "$dir/partitions.bin" 0xe000 otadata.bin 0x10000 "$dir/firmware.bin"
+          cmp -n 8192 -i 57344:0 "out/$STEM-full.bin" otadata.bin
+          cmp -i 65536:0 "out/$STEM-full.bin" "out/$STEM-app.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.stem }}
+          path: out/*.bin
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish T5 version 2.1.0.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd out
+          sha256sum inkmux{,-prime}-t5-{app,full}.bin > SHA256SUMS
+          gh release create v2.1.0.2 --target "$GITHUB_SHA" --draft --title "InkMux T5 v2.1.0.2" \
+            --notes "LilyGO T5 S3 Pro Lite only. Fixes dark mode and frontlight schedules on wake and while reading. Use the matching standard or Prime full image for USB installs. Hardware testing pending." *.bin SHA256SUMS
+          test "$(gh release view v2.1.0.2 --json assets --jq '.assets | length')" = 5
+          gh release edit v2.1.0.2 --draft=false --latest
