@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: InkMux T5 v2.1.0.2')
+    if: >-
+      github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: InkMux T5 v2.1.0.2')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
