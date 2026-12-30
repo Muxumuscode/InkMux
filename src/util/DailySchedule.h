@@ -18,8 +18,8 @@ struct Boundary {
 // the original slot count keeps persisted dark mode keys compatible.
 constexpr Boundary latestBoundary(int64_t utcSeconds, uint8_t utcOffsetQ, uint16_t start, uint16_t end,
                                   uint16_t slots) {
-  if (utcSeconds < 1735689600LL || utcSeconds >= 4102444800LL || utcOffsetQ > 104 ||
-      start >= slots || end >= slots || start == end) {
+  if (utcSeconds < 1735689600LL || utcSeconds >= 4102444800LL || utcOffsetQ > 104 || start >= slots || end >= slots ||
+      start == end) {
     return {};
   }
   constexpr int day = 1440;

@@ -1858,7 +1858,8 @@ static void applyDarkModeSchedule(const bool atBoot, int64_t now) {
                                                          SETTINGS.darkModeOffSlot);
   // A real wake ends a manual override, even when time only becomes valid after boot.
   if (boundary.key == 0) return;
-  const bool apply = boundary.shouldApply(SETTINGS.darkModeAppliedBoundary, darkWakePending, SETTINGS.screenInverted != 0);
+  const bool apply =
+      boundary.shouldApply(SETTINGS.darkModeAppliedBoundary, darkWakePending, SETTINGS.screenInverted != 0);
   darkWakePending = false;
   if (!apply) return;
 

@@ -31,8 +31,8 @@ constexpr bool shouldRestoreLightOnStart(const bool preserveLightAcrossRestart, 
   return wasLightOnBeforeSleep && (preserveLightAcrossRestart || restoreOnWake);
 }
 
-constexpr DailySchedule::Boundary latestBoundary(int64_t utcSeconds, uint8_t utcOffsetQ, bool enabled,
-                                                 uint16_t start, uint16_t end) {
+constexpr DailySchedule::Boundary latestBoundary(int64_t utcSeconds, uint8_t utcOffsetQ, bool enabled, uint16_t start,
+                                                 uint16_t end) {
   if (!hasCompleteWindow(enabled, start, end)) return {};
   return DailySchedule::latestBoundary(utcSeconds, utcOffsetQ, start, end, kMinutesPerDay);
 }
