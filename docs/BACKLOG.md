@@ -280,6 +280,13 @@ Bluetooth audio chip. `docs/metalio-eink4-plus.md` has the details, from the por
 - Web search for spoken and typed questions on an OpenRouter key.
 - Font, hyphenation and language downloads made for this screen: the port takes them from its author's repository. InkMux
   leaves that out until it has its own copies.
+- **Move to CrossInk's official support for this reader** (approved by the owner, 2026-12-29). CrossInk added the Metalio
+  E-Ink 4 Plus to its `development` branch on 2026-12-25 and 26, after v2.1.0: the next pages prepared while reading,
+  better touch, larger settings tabs, no flash when the light drawer opens. CrossPoint merged its own support on
+  2026-12-26 (its pull request 4277). At CrossInk's next release, merge it, take its Metalio code in place of the port
+  above, and keep InkMux's voice features (`src/minimux`, `src/tts`) on top. The flash layout is the same in all three,
+  so that part does not change. Before starting, check whether the release is out and compare the audio driver, which
+  only the port may have. If the reader arrives first, start with the port. Read in their notes only, not tried.
 - A CI build for the Metalio, and its files in the release.
 - Newer panel and touch fixes in FreeInk SDK's main branch (four files clash with the port's; compare on the reader).
 
